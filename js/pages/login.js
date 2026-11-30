@@ -1,0 +1,78 @@
+import { html, raw, icon, toast, formValues } from '../ui.js';
+import { store, settings, audit } from '../core.js';
+import { LOGO_SVG } from '../print.js';
+
+const USER_RE = /^[a-z0-9._-]{3,24}$/;
+
+export async function render(el, { onDone }) {
+  let setup = false;
+  try { setup = await store.needsSetup(); } catch (e) { toast(e.message, 'error'); }
+  const s = settings();
+  const cloud = store.mode === 'cloud';
+
+  el.innerHTML = String(html`
+  <div class="auth">
+    <section class="auth-brand">
+      <div class="auth-brand-inner">
+        <div class="auth-logo">${raw(LOGO_SVG)}</div>
+        <div class="auth-org">${s.ministry}<br>${s.directorate} – ${s.sector}</div>
+        <h1>نظام إدارة مختبر<br>${s.center}</h1>
+        <ul class="auth-points">
+          <li>${icon('check')} السجل اليومي للمراجعين ونتائج الفحوصات</li>
+          <li>${icon('check')} سجلات الملاريا وفيروسات الحوامل وغربلة حديثي الولادة</li>
+          <li>${icon('check')} التقارير اليومية والاستمارة الإحصائية الشهرية تلقائياً</li>
+          <li>${icon('check')} حسابات للعاملين بصلاحيات محددة وسجل نشاط كامل</li>
+        </ul>
+      </div>
+    </section>
+    <section class="auth-form-wrap">
+      <form class="auth-form" id="auth-form" autocomplete="on" novalidate>
+        <div class="auth-logo-sm">${raw(LOGO_SVG)}</div>
+        <h2>${setup ? 'الإعداد الأولي للنظام' : 'تسجيل الدخول'}</h2>
+        <p class="muted">${setup ? 'أنشئ حساب مدير النظام. سيتمكن المدير لاحقاً من إضافة حسابات العاملين في المختبر.' : `مختبر ${s.center}`}</p>
+        ${setup ? html`
+          <label class="field"><span>الاسم الكامل</span><input name="fullName" required placeholder="مثال: أحمد محمد علي"></label>` : ''}
+        <label class="field"><span>اسم المستخدم</span>
+          <input name="username" required autocomplete="username" autocapitalize="off" spellcheck="false" dir="ltr" placeholder="username"></label>
+        <label class="field"><span>كلمة المرور</span>
+          <input name="password" type="password" required autocomplete="${setup ? 'new-password' : 'current-password'}" dir="ltr"></label>
+        ${setup ? html`<label class="field"><span>تأكيد كلمة المرور</span><input name="password2" type="password" required autocomplete="new-password" dir="ltr"></label>` : ''}
+        <div class="form-error" id="auth-error" role="alert"></div>
+        <button class="btn btn-primary btn-block btn-lg" type="submit" id="auth-submit">${setup ? 'إنشاء حساب المدير والبدء' : 'دخول'}</button>
+        <div class="auth-mode ${cloud ? 'cloud' : 'local'}">
+          ${icon(cloud ? 'cloud' : 'device')}
+          <span>${cloud ? 'الوضع السحابي: يمكن للعاملين الدخول من هواتفهم وأي جهاز' : 'الوضع المحلي: البيانات محفوظة على هذا الجهاز فقط'}</span>
+        </div>
+      </form>
+    </section>
+  </div>`);
+
+  const form = el.querySelector('#auth-form');
+  const err = el.querySelector('#auth-error');
+  const btn = el.querySelector('#auth-submit');
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    err.textContent = '';
+    const v = formValues(form);
+    v.username = (v.username || '').toLowerCase();
+    if (!v.username || !v.password) { err.textContent = 'أدخل اسم المستخدم وكلمة المرور'; return; }
+    if (setup) {
+      if (!v.fullName) { err.textContent = 'أدخل الاسم الكامل'; return; }
+      if (!USER_RE.test(v.username)) { err.textContent = 'اسم المستخدم: أحرف إنكليزية صغيرة أو أرقام (3 – 24 حرفاً) دون مسافات'; return; }
+      if (v.password.length < 6) { err.textContent = 'كلمة المرور 6 أحرف على الأقل'; return; }
+      if (v.password !== v.password2) { err.textContent = 'كلمتا المرور غير متطابقتين'; return; }
+    }
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner sm"></span> جارِ التحقق…';
+    try {
+      if (setup) await store.setupAdmin(v); else await store.login(v.username, v.password);
+      audit(setup ? 'create' : 'login', setup ? 'users' : 'system', store.user.uid, setup ? 'إنشاء حساب مدير النظام' : '');
+      await onDone();
+    } catch (ex) {
+      err.textContent = ex.message || String(ex);
+      btn.disabled = false;
+      btn.textContent = setup ? 'إنشاء حساب المدير والبدء' : 'دخول';
+    }
+  });
+}
+

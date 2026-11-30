@@ -1,0 +1,99 @@
+rules_version = '2';
+
+// =====================================================================
+//  قواعد الحماية لقاعدة بيانات مختبر مركز صحي الزوراء (Cloud Firestore)
+//  تُنسخ كما هي إلى: Firebase Console ← Firestore Database ← Rules ← Publish
+// =====================================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function profilePath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function hasProfile() { return signedIn() && exists(profilePath()); }
+    function profile() { return get(profilePath()).data; }
+    function active() { return hasProfile() && profile().active == true; }
+    function role() { return profile().role; }
+    function isAdmin() { return active() && role() == 'admin'; }
+    function canWrite() { return active() && role() in ['admin', 'supervisor', 'technician']; }
+    function isSupervisor() { return active() && role() in ['admin', 'supervisor']; }
+    function setupDone() { return exists(/databases/$(database)/documents/meta/setup); }
+
+    // حقول لا يغيرها الفني: المصادقة وبيانات الإنشاء
+    function protectedFieldsUnchanged() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['verified', 'verifiedBy', 'verifiedByName', 'verifiedAt', 'createdBy', 'createdAt', 'createdByName']);
+    }
+    function validNewRecord() {
+      return request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.date is string
+        && request.resource.data.get('verified', false) == false;
+    }
+
+    // ---------- الإعداد الأولي ----------
+    match /meta/setup {
+      allow read: if true;
+      allow create: if signedIn() && !setupDone()
+        && getAfter(profilePath()).data.role == 'admin';
+      allow update, delete: if false;
+    }
+
+    // ---------- المستخدمون ----------
+    match /users/{uid} {
+      allow read: if active() || (signedIn() && request.auth.uid == uid);
+      // أول حساب (المدير) يُنشأ مرة واحدة فقط قبل اكتمال الإعداد، وبعدها المدير وحده ينشئ الحسابات
+      allow create: if isAdmin()
+        || (signedIn() && request.auth.uid == uid && !setupDone()
+            && request.resource.data.role == 'admin' && request.resource.data.active == true);
+      allow update: if isAdmin()
+        // لا يمكن للمدير تعطيل نفسه أو تغيير صلاحيته (لتجنب فقدان الإدارة)
+        && (request.auth.uid != uid || (request.resource.data.role == 'admin' && request.resource.data.active == true));
+      allow delete: if false;
+    }
+
+    // ---------- الإعدادات ----------
+    match /settings/{id} {
+      allow read: if active();
+      allow write: if isAdmin();
+    }
+
+    // ---------- التعديلات اليدوية على الاستمارة الشهرية ----------
+    match /overrides/{id} {
+      allow read: if active();
+      allow write: if isSupervisor();
+    }
+
+    // ---------- سجلات العمل ----------
+    match /visits/{id} {
+      allow read: if active();
+      allow create: if canWrite() && validNewRecord();
+      allow update: if isSupervisor()
+        || (canWrite() && resource.data.get('verified', false) != true && protectedFieldsUnchanged());
+      allow delete: if isSupervisor();
+    }
+    match /malaria/{id} {
+      allow read: if active();
+      allow create: if canWrite() && validNewRecord();
+      allow update: if isSupervisor() || (canWrite() && protectedFieldsUnchanged());
+      allow delete: if isSupervisor();
+    }
+    match /prenatal/{id} {
+      allow read: if active();
+      allow create: if canWrite() && validNewRecord();
+      allow update: if isSupervisor() || (canWrite() && protectedFieldsUnchanged());
+      allow delete: if isSupervisor();
+    }
+    match /newborn/{id} {
+      allow read: if active();
+      allow create: if canWrite() && validNewRecord();
+      allow update: if isSupervisor() || (canWrite() && protectedFieldsUnchanged());
+      allow delete: if isSupervisor();
+    }
+
+    // ---------- سجل النشاط (لا يُعدّل ولا يُحذف) ----------
+    match /audit/{id} {
+      allow read: if isSupervisor();
+      allow create: if active() && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}
