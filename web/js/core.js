@@ -8,14 +8,33 @@ import { todayISO } from './ui.js';
 
 export let store = null;
 
+/** هل يعمل النظام داخل تطبيق الهاتف (Android/iOS)؟ */
+export const isNativeApp = () => !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+
+/**
+ * اختيار مصدر البيانات:
+ * 1) Firebase إذا وُضعت إعداداته
+ * 2) حاسوب المختبر: إذا فُتح النظام من الحاسوب نفسه، أو حُفظ عنوانه في التطبيق
+ * 3) محلي: البيانات على هذا الجهاز فقط
+ * يعيد null إذا كان تطبيق الهاتف يحتاج إدخال عنوان حاسوب المختبر.
+ */
 export async function initStore() {
   if (FIREBASE_CONFIG && FIREBASE_CONFIG.apiKey) {
     const m = await import('./store/firebase.js');
     store = await m.createFirebaseStore(FIREBASE_CONFIG);
-  } else {
-    const m = await import('./store/local.js');
-    store = await m.createLocalStore();
+    return store;
   }
+  const srv = await import('./store/server.js');
+  let base = '';
+  try { base = localStorage.getItem(srv.SERVER_KEY) || ''; } catch (e) { /* */ }
+  if (!base && !isNativeApp() && location.protocol.startsWith('http') && await srv.probeServer(location.origin, 2500)) base = location.origin;
+  if (base) {
+    store = await srv.createServerStore(base);
+    return store;
+  }
+  if (isNativeApp()) return null;
+  const m = await import('./store/local.js');
+  store = await m.createLocalStore();
   return store;
 }
 

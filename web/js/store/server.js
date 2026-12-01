@@ -1,0 +1,382 @@
+// =====================================================================
+//  مخزن «حاسوب المختبر»: نسخة محلية كاملة على الجهاز + مزامنة مع الخادم
+//  - كل العمليات تُحفظ فوراً على الجهاز (تعمل دون اتصال)
+//  - تُرفع تلقائياً إلى حاسوب المختبر عند توفر الاتصال
+// =====================================================================
+
+const DB_NAME = 'zawraa-lab-sync';
+const DB_VER = 1;
+const RECORDS = ['visits', 'malaria', 'prenatal', 'newborn'];
+export const SERVER_KEY = 'zlab.server';
+const SESSION_KEY = 'zlab.srv.session';
+const CREDS_KEY = 'zlab.srv.creds';
+
+// معرّف عشوائي (يعمل حتى خارج الاتصالات الآمنة)
+function uuid() {
+  if (crypto.randomUUID) { try { return crypto.randomUUID().replace(/-/g, ''); } catch (e) { /* */ } }
+  return [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const readJSON = (k, d = null) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
+const writeJSON = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* */ } };
+
+export function normalizeServerUrl(input) {
+  let s = String(input || '').trim();
+  if (!s) return '';
+  if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
+  try {
+    const u = new URL(s);
+    if (!u.port && u.protocol === 'http:' && /^\d+\.\d+\.\d+\.\d+$/.test(u.hostname)) u.port = '8080';
+    return u.origin;
+  } catch (e) { return ''; }
+}
+
+export async function probeServer(base, timeout = 3000) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeout);
+  try {
+    const r = await fetch(base + '/api/info', { signal: ctrl.signal, cache: 'no-store' });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j && j.app === 'zawraa-lab' ? j : null;
+  } catch (e) { return null; } finally { clearTimeout(t); }
+}
+
+// تشفير محلي لكلمة المرور (للدخول دون اتصال فقط)
+const b64e = u8 => btoa(String.fromCharCode(...u8));
+const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function localHash(password, saltB64) {
+  if (!crypto.subtle) return null;
+  const salt = saltB64 ? b64d(saltB64) : crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 120000, hash: 'SHA-256' }, key, 256);
+  return { salt: b64e(salt), hash: b64e(new Uint8Array(bits)) };
+}
+
+function openDB() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, DB_VER);
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      for (const s of RECORDS) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id' }).createIndex('date', 'date');
+      if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv', { keyPath: 'key' });
+      if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'n', autoIncrement: true });
+      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+
+export async function createServerStore(baseUrl) {
+  const base = baseUrl.replace(/\/+$/, '');
+  const db = await openDB();
+  const os = (name, mode = 'readonly') => db.transaction(name, mode).objectStore(name);
+  const write = (names, fn) => new Promise((res, rej) => {
+    const t = db.transaction(names, 'readwrite');
+    const out = fn(t);
+    t.oncomplete = () => res(out);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error || new Error('تعذر الحفظ على الجهاز'));
+  });
+
+  // ---------- إشعارات التغيير ----------
+  const listeners = new Map();
+  const bc = ('BroadcastChannel' in self) ? new BroadcastChannel('zawraa-lab-sync') : null;
+  const emit = (coll, remote = false) => {
+    (listeners.get(coll) || new Set()).forEach(fn => { try { fn(); } catch (e) { console.error(e); } });
+    if (!remote && bc) bc.postMessage({ coll });
+  };
+  if (bc) bc.onmessage = e => { if (e.data.coll === '__status') refreshPending(); else emit(e.data.coll, true); };
+  const listen = (coll, fn) => {
+    if (!listeners.has(coll)) listeners.set(coll, new Set());
+    listeners.get(coll).add(fn);
+    return () => listeners.get(coll).delete(fn);
+  };
+
+  // ---------- الجلسة ----------
+  let session = readJSON(SESSION_KEY);
+  if (session && session.base !== base) session = null;
+  let user = session ? session.user : null;
+  const authCbs = new Set();
+  const setUser = u => { user = u; authCbs.forEach(f => f(u)); };
+  const saveSession = s => { session = s; writeJSON(SESSION_KEY, s); };
+
+  // ---------- حالة الاتصال والمزامنة ----------
+  const status = { state: 'idle', pending: 0, lastSync: Number(localStorage.getItem('zlab.lastSync')) || 0, error: '' };
+  const statusCbs = new Set();
+  const pushStatus = patch => { Object.assign(status, patch); statusCbs.forEach(f => f({ ...status })); };
+  const countOutbox = () => req(os('outbox').count());
+  const refreshPending = async () => pushStatus({ pending: await countOutbox() });
+
+  async function call(path, { method = 'GET', body, auth = true, timeout = 15000 } = {}) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), timeout);
+    let res;
+    try {
+      res = await fetch(base + '/api' + path, {
+        method, cache: 'no-store', signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/json', ...(auth && session ? { Authorization: 'Bearer ' + session.token } : {}) },
+        body: body ? JSON.stringify(body) : undefined
+      });
+    } catch (e) {
+      const err = new Error('تعذر الاتصال بحاسوب المختبر. تأكد من الاتصال بشبكة المركز وأن الخادم يعمل');
+      err.offline = true;
+      throw err;
+    } finally { clearTimeout(t); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data.error || 'خطأ من الخادم');
+      err.status = res.status;
+      if (res.status === 401 && auth && session) handleExpired(err.message);
+      throw err;
+    }
+    return data;
+  }
+
+  function handleExpired(msg) {
+    saveSession(null);
+    window.dispatchEvent(new CustomEvent('lab:error', { detail: msg }));
+    setUser(null);
+  }
+
+  // ---------- قائمة الانتظار (العمليات غير المرفوعة) ----------
+  async function enqueue(op, applyLocal) {
+    op.opId = uuid();
+    await write(['outbox', ...(applyLocal ? [applyLocal.store] : [])], t => {
+      if (applyLocal) applyLocal.fn(t.objectStore(applyLocal.store));
+      t.objectStore('outbox').add({ op, at: Date.now() });
+    });
+    refreshPending();
+    if (bc) bc.postMessage({ coll: '__status' });
+    kick();
+  }
+
+  let syncing = false, again = false, kickTimer = null;
+  const kick = (ms = 400) => { clearTimeout(kickTimer); kickTimer = setTimeout(sync, ms); };
+
+  async function applyServerRecord(coll, id, data) {
+    if (coll === 'kv') {
+      await write(['kv'], t => { const s = t.objectStore('kv'); data ? s.put({ key: id, value: data }) : s.delete(id); });
+      return 'kv:' + id;
+    }
+    if (!RECORDS.includes(coll)) return null;
+    await write([coll], t => { const s = t.objectStore(coll); data ? s.put({ ...data, id }) : s.delete(id); });
+    return coll;
+  }
+
+  async function sync() {
+    if (!session) return;
+    if (syncing) { again = true; return; }
+    syncing = true;
+    pushStatus({ state: 'syncing' });
+    const changed = new Set();
+    try {
+      // 1) رفع العمليات المحفوظة على الجهاز
+      for (;;) {
+        const items = await req(os('outbox').getAll(null, 200));
+        if (!items.length) break;
+        const r = await call('/sync', { method: 'POST', body: { ops: items.map(i => i.op) }, timeout: 60000 });
+        const rejected = [];
+        await write(['outbox'], t => { const s = t.objectStore('outbox'); items.forEach(i => s.delete(i.n)); });
+        for (let i = 0; i < items.length; i++) {
+          const res = r.results[i];
+          if (res && !res.ok) {
+            rejected.push(res.error);
+            const op = items[i].op;
+            if (op.coll !== 'audit') { const c = await applyServerRecord(op.coll, op.id, res.current); if (c) changed.add(c); }
+          }
+        }
+        if (rejected.length) window.dispatchEvent(new CustomEvent('lab:error', { detail: `رفض حاسوب المختبر ${rejected.length} عملية: ${rejected[0]}` }));
+      }
+      // 2) جلب التغييرات من حاسوب المختبر
+      const pendingKeys = new Set((await req(os('outbox').getAll())).map(i => i.op.coll + '/' + i.op.id));
+      let since = ((await req(os('meta').get('cursor'))) || {}).value || 0;
+      for (;;) {
+        const r = await call('/sync?since=' + since, { timeout: 60000 });
+        if (r.changes.length) {
+          const byStore = new Map();
+          for (const ch of r.changes) {
+            if (pendingKeys.has(ch.coll + '/' + ch.id)) continue;
+            const store = ch.coll === 'kv' ? 'kv' : RECORDS.includes(ch.coll) ? ch.coll : null;
+            if (!store) continue;
+            if (!byStore.has(store)) byStore.set(store, []);
+            byStore.get(store).push(ch);
+          }
+          if (byStore.size) {
+            await write([...byStore.keys()], t => {
+              for (const [store, list] of byStore) {
+                const s = t.objectStore(store);
+                for (const ch of list) {
+                  if (store === 'kv') { ch.deleted ? s.delete(ch.id) : s.put({ key: ch.id, value: ch.data }); changed.add('kv:' + ch.id); }
+                  else { ch.deleted ? s.delete(ch.id) : s.put({ ...ch.data, id: ch.id }); changed.add(store); }
+                }
+              }
+            });
+          }
+        }
+        since = r.seq;
+        await write(['meta'], t => t.objectStore('meta').put({ key: 'cursor', value: since }));
+        if (!r.more) break;
+      }
+      const now = Date.now();
+      try { localStorage.setItem('zlab.lastSync', String(now)); } catch (e) { /* */ }
+      pushStatus({ state: 'online', lastSync: now, error: '' });
+    } catch (e) {
+      pushStatus({ state: e.offline ? 'offline' : 'error', error: e.message });
+    } finally {
+      syncing = false;
+      changed.forEach(c => emit(c));
+      await refreshPending();
+      if (again) { again = false; kick(100); }
+    }
+  }
+
+  // مزامنة دورية + عند عودة الاتصال أو فتح التطبيق
+  setInterval(() => { if (session) sync(); }, 20000);
+  window.addEventListener('online', () => kick(300));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') kick(300); });
+
+  async function rememberCredentials(username, password, u, token) {
+    try {
+      const h = await localHash(password);
+      if (!h) return;
+      const creds = readJSON(CREDS_KEY, {});
+      creds[base + '|' + username] = { ...h, user: u, token };
+      writeJSON(CREDS_KEY, creds);
+    } catch (e) { /* الدخول دون اتصال غير متاح على هذا المتصفح */ }
+  }
+
+  function startSession(token, u, extra = {}) {
+    saveSession({ base, token, user: u, at: Date.now(), ...extra });
+    setUser(u);
+    kick(50);
+  }
+
+  const api = {
+    mode: 'server',
+    serverUrl: base,
+    canResetPasswords: true,
+    canImport: false,
+    get user() { return user; },
+    get status() { return { ...status }; },
+    onAuth(cb) { authCbs.add(cb); return () => authCbs.delete(cb); },
+    onStatus(cb) { statusCbs.add(cb); cb({ ...status }); return () => statusCbs.delete(cb); },
+    syncNow: () => sync(),
+    pendingCount: countOutbox,
+    serverInfo: () => probeServer(base),
+
+    async restoreSession() {
+      if (!session) return null;
+      refreshPending();
+      // التحقق من الجلسة في الخلفية دون تعطيل العمل دون اتصال
+      call('/me').then(r => {
+        if (r.user && (!user || JSON.stringify(r.user) !== JSON.stringify(user))) { saveSession({ ...session, user: r.user }); setUser(r.user); }
+      }).catch(() => {});
+      kick(50);
+      return user;
+    },
+
+    async needsSetup() {
+      const info = await probeServer(base);
+      return !!(info && info.needsSetup);
+    },
+
+    async setupAdmin({ username, fullName, password }) {
+      const r = await call('/setup', { method: 'POST', auth: false, body: { username, fullName, password, device: navigator.userAgent } });
+      await rememberCredentials(username, password, r.user, r.token);
+      startSession(r.token, r.user);
+      return r.user;
+    },
+
+    async login(username, password) {
+      username = String(username).trim().toLowerCase();
+      try {
+        const r = await call('/login', { method: 'POST', auth: false, body: { username, password, device: navigator.userAgent } });
+        await rememberCredentials(username, password, r.user, r.token);
+        startSession(r.token, r.user);
+        return r.user;
+      } catch (e) {
+        if (!e.offline) throw e;
+        // الدخول دون اتصال لحساب سبق استخدامه على هذا الجهاز
+        const c = readJSON(CREDS_KEY, {})[base + '|' + username];
+        if (!c) throw new Error('لا يوجد اتصال بحاسوب المختبر. أول دخول لأي حساب على هذا الجهاز يحتاج اتصالاً بشبكة المركز');
+        const h = await localHash(password, c.salt);
+        if (!h || h.hash !== c.hash) throw new Error('اسم المستخدم أو كلمة المرور غير صحيحة');
+        startSession(c.token, c.user, { offline: true });
+        return c.user;
+      }
+    },
+
+    async logout() {
+      if (session) call('/logout', { method: 'POST', timeout: 4000 }).catch(() => {});
+      saveSession(null);
+      setUser(null);
+    },
+
+    async changePassword(oldPassword, newPassword) {
+      await call('/password', { method: 'POST', body: { oldPassword, newPassword } });
+      await rememberCredentials(user.username, newPassword, user, session.token);
+    },
+
+    async listUsers() { return (await call('/users')).users; },
+    async createUser(data) { return (await call('/users', { method: 'POST', body: data })).user; },
+    async updateUser(uid, patch) {
+      const r = await call('/users/' + uid, { method: 'PATCH', body: patch });
+      if (user && user.uid === uid) { saveSession({ ...session, user: r.user }); setUser(r.user); }
+    },
+    async resetPassword(uid, password) { await call(`/users/${uid}/password`, { method: 'POST', body: { password } }); },
+
+    // ---------- السجلات (تُحفظ على الجهاز ثم تُرفع) ----------
+    async add(coll, data) {
+      const id = data.id || uuid();
+      const rec = { ...data, id };
+      if (coll === 'audit') await enqueue({ type: 'put', coll, id, data: rec });
+      else { await enqueue({ type: 'put', coll, id, data: rec }, { store: coll, fn: s => s.put(rec) }); emit(coll); }
+      return id;
+    },
+    async update(coll, id, patch) {
+      const cur = await req(os(coll).get(id));
+      if (!cur) throw new Error('السجل غير موجود (ربما حُذف)');
+      await enqueue({ type: 'patch', coll, id, data: patch }, { store: coll, fn: s => s.put({ ...cur, ...patch, id }) });
+      emit(coll);
+    },
+    async remove(coll, id) {
+      await enqueue({ type: 'delete', coll, id }, { store: coll, fn: s => s.delete(id) });
+      emit(coll);
+    },
+    async get(coll, id) { return (await req(os(coll).get(id))) || null; },
+    async query(coll, { from, to } = {}) {
+      if (coll === 'audit') {
+        const r = await call(`/audit?from=${from || ''}&to=${to || ''}`);
+        return r.rows;
+      }
+      if (from || to) return req(os(coll).index('date').getAll(IDBKeyRange.bound(from || '0000-00-00', to || '9999-99-99')));
+      return req(os(coll).getAll());
+    },
+    watch(coll, range, cb) {
+      let alive = true;
+      const run = () => api.query(coll, range).then(rows => { if (alive) cb(rows); }).catch(e => console.error(e));
+      run();
+      const off = listen(coll, run);
+      return () => { alive = false; off(); };
+    },
+
+    async getDoc(path) { const r = await req(os('kv').get(path)); return r ? r.value : null; },
+    async setDoc(path, value) {
+      await enqueue({ type: 'put', coll: 'kv', id: path, data: value }, { store: 'kv', fn: s => s.put({ key: path, value }) });
+      emit('kv:' + path);
+    },
+    watchDoc(path, cb) {
+      let alive = true;
+      const run = () => api.getDoc(path).then(v => alive && cb(v));
+      run();
+      const off = listen('kv:' + path, run);
+      return () => { alive = false; off(); };
+    },
+
+    async exportAll() { return call('/backup', { timeout: 120000 }); },
+    async importAll() { throw new Error('في وضع حاسوب المختبر تُحفظ نسخ احتياطية تلقائية يومية على الحاسوب'); }
+  };
+  return api;
+}

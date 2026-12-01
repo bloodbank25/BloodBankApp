@@ -1,0 +1,8 @@
+# بيانات المختبر الحقيقية لا تُرفع أبداً إلى GitHub
+server/data/
+# ملفات بناء تطبيق الهاتف
+mobile/node_modules/
+mobile/www/
+mobile/android/
+mobile/ios/
+node_modules/

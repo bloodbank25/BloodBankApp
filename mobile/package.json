@@ -1,0 +1,19 @@
+{
+  "name": "zawraa-lab-mobile",
+  "version": "1.1.0",
+  "private": true,
+  "description": "تطبيق الهاتف لنظام مختبر مركز صحي الزوراء (Android)",
+  "scripts": {
+    "copy-web": "node scripts/copy-web.mjs",
+    "prepare-android": "npm run copy-web && npx cap add android && node scripts/patch-android.mjs && npx capacitor-assets generate --android --assetPath resources --iconBackgroundColor \"#0b6e8a\" --iconBackgroundColorDark \"#0b6e8a\" --splashBackgroundColor \"#0c3442\" --splashBackgroundColorDark \"#0c3442\" && npx cap sync android",
+    "sync": "npm run copy-web && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.5.1",
+    "@capacitor/core": "8.5.1"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "3.0.5",
+    "@capacitor/cli": "8.5.1"
+  }
+}

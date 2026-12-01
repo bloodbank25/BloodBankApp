@@ -1,0 +1,91 @@
+# بناء تطبيق Android لنظام مختبر مركز صحي الزوراء
+# يُبنى تلقائياً عند أي تعديل على الواجهة أو مجلد mobile، ويُنشر ملف APK في صفحة Releases.
+name: Build Android app
+
+on:
+  push:
+    paths:
+      - 'web/**'
+      - 'mobile/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Capacitor
+        run: npm install --no-audit --no-fund
+
+      - name: Generate Android project (web app, icons, splash)
+        run: npm run prepare-android
+
+      - name: Build APK
+        working-directory: mobile/android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          mkdir -p ../dist
+          if [ -n "$KEYSTORE_B64" ]; then
+            # توقيع ثابت (يسمح بتحديث التطبيق دون حذفه)
+            echo "$KEYSTORE_B64" | base64 -d > release.keystore
+            ./gradlew assembleRelease --no-daemon
+            BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+            "$BT/zipalign" -f 4 app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+            "$BT/apksigner" sign --ks release.keystore --ks-pass env:KEYSTORE_PASSWORD \
+              --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
+              --out ../dist/zawraa-lab.apk aligned.apk
+            rm -f release.keystore
+          else
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk ../dist/zawraa-lab.apk
+          fi
+          ls -la ../dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zawraa-lab-android
+          path: mobile/dist/zawraa-lab.apk
+
+      - name: Publish download (Releases)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-${{ github.run_number }}
+          name: تطبيق مختبر الزوراء – Android (بناء ${{ github.run_number }})
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ github.ref != 'refs/heads/main' }}
+          make_latest: ${{ github.ref == 'refs/heads/main' }}
+          body: |
+            ملف تثبيت تطبيق **مختبر مركز صحي الزوراء** للهواتف بنظام Android.
+
+            **التثبيت:** نزّل الملف `zawraa-lab.apk` من الأسفل على الهاتف ← افتحه ← اسمح بالتثبيت من هذا المصدر ← تثبيت.
+            ثم افتح التطبيق واكتب عنوان حاسوب المختبر الظاهر في نافذة الخادم (مثل `192.168.1.10:8080`).
+          files: mobile/dist/zawraa-lab.apk

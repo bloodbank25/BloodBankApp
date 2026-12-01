@@ -1,6 +1,7 @@
 import { html, raw, icon, toast, formValues } from '../ui.js';
 import { store, settings, audit } from '../core.js';
 import { LOGO_SVG } from '../print.js';
+import { renderConnect } from './connect.js';
 
 const USER_RE = /^[a-z0-9._-]{3,24}$/;
 
@@ -9,6 +10,9 @@ export async function render(el, { onDone }) {
   try { setup = await store.needsSetup(); } catch (e) { toast(e.message, 'error'); }
   const s = settings();
   const cloud = store.mode === 'cloud';
+  const srv = store.mode === 'server';
+  const srvHost = srv ? store.serverUrl.replace(/^https?:\/\//, '') : '';
+  const online = srv ? !!(await store.serverInfo()) : false;
 
   el.innerHTML = String(html`
   <div class="auth">
@@ -39,13 +43,24 @@ export async function render(el, { onDone }) {
         ${setup ? html`<label class="field"><span>تأكيد كلمة المرور</span><input name="password2" type="password" required autocomplete="new-password" dir="ltr"></label>` : ''}
         <div class="form-error" id="auth-error" role="alert"></div>
         <button class="btn btn-primary btn-block btn-lg" type="submit" id="auth-submit">${setup ? 'إنشاء حساب المدير والبدء' : 'دخول'}</button>
-        <div class="auth-mode ${cloud ? 'cloud' : 'local'}">
+        ${srv ? html`<div class="auth-mode ${online ? 'cloud' : 'local'}">
+          ${icon(online ? 'cloud' : 'cloudOff')}
+          <span>${online ? html`متصل بحاسوب المختبر <b dir="ltr">${srvHost}</b>` : html`غير متصل بحاسوب المختبر (<span dir="ltr">${srvHost}</span>). يمكن الدخول بحساب سبق استخدامه على هذا الجهاز، وتُرفع البيانات لاحقاً.`}
+          <br><button type="button" class="link" id="change-server">تغيير عنوان حاسوب المختبر</button></span>
+        </div>` : html`<div class="auth-mode ${cloud ? 'cloud' : 'local'}">
           ${icon(cloud ? 'cloud' : 'device')}
-          <span>${cloud ? 'الوضع السحابي: يمكن للعاملين الدخول من هواتفهم وأي جهاز' : 'الوضع المحلي: البيانات محفوظة على هذا الجهاز فقط'}</span>
-        </div>
+          <span>${cloud ? 'الوضع السحابي: يمكن للعاملين الدخول من هواتفهم وأي جهاز' : 'الوضع المحلي: البيانات محفوظة على هذا الجهاز فقط'}
+          <br><button type="button" class="link" id="change-server">ربط بحاسوب المختبر</button></span>
+        </div>`}
       </form>
     </section>
   </div>`);
+
+  const chg = el.querySelector('#change-server');
+  if (chg) chg.onclick = async () => {
+    const pending = store.pendingCount ? await store.pendingCount().catch(() => 0) : 0;
+    renderConnect(el, { current: srv ? store.serverUrl : '', pending, canCancel: true });
+  };
 
   const form = el.querySelector('#auth-form');
   const err = el.querySelector('#auth-error');

@@ -7,6 +7,7 @@ import { initStore, store, can, loadSettings, settings, ROLES, audit } from './c
 import { APP_VERSION } from './config.js';
 import { LOGO_SVG } from './print.js';
 import * as loginPage from './pages/login.js';
+import { renderConnect } from './pages/connect.js';
 import dashboard from './pages/dashboard.js';
 import visits from './pages/visits.js';
 import visit from './pages/visit.js';
@@ -70,9 +71,9 @@ function shellHTML() {
     return html`<div class="nav-group"><div class="nav-group-title">${g.group}</div>
       ${items.map(i => html`<a class="nav-link" href="#/${i.route}" data-route="${i.route}">${icon(i.icon)}<span>${i.label}</span></a>`)}</div>`;
   });
-  const modeBadge = store.mode === 'cloud'
-    ? html`<span class="mode-badge cloud" id="net-badge">${icon('cloud')}<span>متصل</span></span>`
-    : html`<span class="mode-badge local" data-tip="البيانات محفوظة على هذا الجهاز فقط">${icon('device')}<span>وضع محلي</span></span>`;
+  const modeBadge = store.mode === 'local'
+    ? html`<span class="mode-badge local" data-tip="البيانات محفوظة على هذا الجهاز فقط">${icon('device')}<span>وضع محلي</span></span>`
+    : html`<span class="mode-badge cloud" id="net-badge">${icon('cloud')}<span>متصل</span></span>`;
   return html`
   <div class="shell">
     <aside class="sidebar" id="sidebar">
@@ -98,7 +99,8 @@ function shellHTML() {
         <button class="icon-btn only-mobile" id="open-nav" aria-label="القائمة">${icon('menu')}</button>
         <div class="topbar-title"><h2 id="page-title"></h2><span class="topbar-date">${weekday(todayISO())} ${fmtDate(todayISO())}</span></div>
         <div class="topbar-actions">
-          ${store.mode === 'local' ? html`<span class="mode-pill" data-tip="البيانات على هذا الجهاز فقط. لتفعيل الوصول من الهواتف راجع README">${icon('device')} محلي</span>` : html`<span class="mode-pill" id="net-pill">${icon('cloud')} متصل</span>`}
+          ${store.mode === 'local' ? html`<span class="mode-pill" data-tip="البيانات على هذا الجهاز فقط. لربط الهواتف شغّل خادم المختبر على الحاسوب – راجع README">${icon('device')} محلي</span>`
+            : html`<button type="button" class="mode-pill" id="net-pill">${icon('cloud')} متصل</button>`}
           ${can('write') ? html`<a class="btn btn-primary only-desktop" href="#/visit/new">${icon('plus')} مراجع جديد</a>` : ''}
         </div>
       </header>
@@ -123,20 +125,38 @@ function renderShell() {
   document.getElementById('nav-scrim').onclick = () => setNavOpen(false);
   document.getElementById('bn-more').onclick = e => { e.preventDefault(); setNavOpen(true); };
   document.getElementById('logout-btn').onclick = async () => {
-    if (!(await confirmDialog('هل تريد تسجيل الخروج من النظام؟', { okLabel: 'تسجيل الخروج' }))) return;
+    let msg = 'هل تريد تسجيل الخروج من النظام؟';
+    if (store.pendingCount) {
+      const n = await store.pendingCount().catch(() => 0);
+      if (n) msg = `توجد ${n} عملية لم تُرفع بعد إلى حاسوب المختبر وسترفع عند الاتصال القادم. هل تريد تسجيل الخروج؟`;
+    }
+    if (!(await confirmDialog(msg, { okLabel: 'تسجيل الخروج' }))) return;
     audit('logout', 'system', '', '');
     await store.logout();
   };
+  const pill = document.getElementById('net-pill');
+  if (pill && store.syncNow) pill.onclick = () => { store.syncNow(); toast('جارِ المزامنة مع حاسوب المختبر…', 'info', 2000); };
   updateNetwork();
 }
 
+function syncText(st) {
+  if (st.state === 'syncing') return { ic: 'cloud', t: 'جارِ المزامنة…', off: false };
+  if (st.state === 'offline' || st.state === 'error' || !navigator.onLine) {
+    return { ic: 'cloudOff', t: st.pending ? `غير متصل · ${st.pending} بانتظار الرفع` : 'غير متصل بحاسوب المختبر', off: true };
+  }
+  return { ic: 'cloud', t: st.pending ? `${st.pending} بانتظار الرفع` : 'متزامن مع حاسوب المختبر', off: false };
+}
+
 function updateNetwork() {
-  const online = navigator.onLine;
+  let ic, t, off;
+  if (store && store.mode === 'server') ({ ic, t, off } = syncText(store.status));
+  else { off = !navigator.onLine; ic = off ? 'cloudOff' : 'cloud'; t = off ? 'غير متصل – يُحفظ محلياً' : 'متصل'; }
   for (const id of ['net-badge', 'net-pill']) {
     const el = document.getElementById(id);
     if (!el) continue;
-    el.classList.toggle('offline', !online);
-    el.innerHTML = `${icon(online ? 'cloud' : 'cloudOff')}<span>${online ? 'متصل' : 'غير متصل – يُحفظ محلياً'}</span>`;
+    el.classList.toggle('offline', off);
+    el.innerHTML = `${icon(ic)}<span>${esc(t)}</span>`;
+    if (store && store.status && store.status.lastSync) el.setAttribute('data-tip', `آخر مزامنة: ${new Date(store.status.lastSync).toLocaleString('en-GB')}`);
   }
 }
 
@@ -210,13 +230,16 @@ async function showLogin() {
 async function boot() {
   window.__labBooted = true;
   setupTooltips();
+  let ready;
   try {
-    await initStore();
+    ready = await initStore();
   } catch (e) {
     console.error(e);
     appEl.innerHTML = `<div class="boot"><div class="boot-card">${icon('alert')}<h3>تعذر تشغيل قاعدة البيانات</h3><p>${esc(e.message || e)}</p><p class="muted">تأكد من الاتصال بالإنترنت (للوضع السحابي) أو من أن المتصفح يسمح بالتخزين.</p><button class="btn btn-primary" onclick="location.reload()">إعادة المحاولة</button></div></div>`;
     return;
   }
+  if (!ready) { await renderConnect(appEl); return; } // تطبيق الهاتف: يحتاج عنوان حاسوب المختبر
+  if (store.onStatus) store.onStatus(() => updateNetwork());
   window.addEventListener('hashchange', () => { if (store.user) renderRoute(); });
   window.addEventListener('online', () => { updateNetwork(); toast('عاد الاتصال – تتم مزامنة البيانات', 'success'); });
   window.addEventListener('offline', () => { updateNetwork(); toast('انقطع الاتصال – سيتم الحفظ محلياً والمزامنة لاحقاً', 'warn'); });
