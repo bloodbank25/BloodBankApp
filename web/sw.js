@@ -1,8 +1,12 @@
 // Service Worker – تشغيل النظام دون اتصال وتسريع التحميل
 // عند نشر تحديث غيّر رقم الإصدار أدناه
-const VERSION = 'zawraa-lab-v1.1.0';
+const VERSION = 'zawraa-lab-v1.1.1';
 const SHELL = [
-  './', 'index.html', 'manifest.webmanifest', 'css/app.css',
+  './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/fonts.css',
+  'assets/fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2', 'assets/fonts/ibm-plex-sans-arabic-arabic-500-normal.woff2',
+  'assets/fonts/ibm-plex-sans-arabic-arabic-600-normal.woff2', 'assets/fonts/ibm-plex-sans-arabic-arabic-700-normal.woff2',
+  'assets/fonts/ibm-plex-sans-arabic-latin-400-normal.woff2', 'assets/fonts/ibm-plex-sans-arabic-latin-500-normal.woff2',
+  'assets/fonts/ibm-plex-sans-arabic-latin-600-normal.woff2', 'assets/fonts/ibm-plex-sans-arabic-latin-700-normal.woff2',
   'assets/icon.svg', 'assets/icon-192.png', 'assets/icon-512.png',
   'js/app.js', 'js/config.js', 'js/core.js', 'js/ui.js', 'js/catalog.js', 'js/stats.js', 'js/print.js', 'js/charts.js',
   'js/store/local.js', 'js/store/firebase.js', 'js/store/server.js', 'js/pages/connect.js',
