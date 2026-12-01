@@ -36,7 +36,9 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - uses: android-actions/setup-android@v3
+      # Android SDK مثبت مسبقاً على أجهزة GitHub (ANDROID_HOME)
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - name: Install Capacitor
         run: npm install --no-audit --no-fund
