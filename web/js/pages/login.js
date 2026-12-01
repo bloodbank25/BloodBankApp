@@ -13,6 +13,27 @@ export async function render(el, { onDone }) {
   const srv = store.mode === 'server';
   const srvHost = srv ? store.serverUrl.replace(/^https?:\/\//, '') : '';
   const online = srv ? !!(await store.serverInfo()) : false;
+  const onLabPC = srv && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(store.serverUrl).hostname);
+
+  // الهاتف لا يعرض صفحة إنشاء المدير: الإعداد الأولي يتم من الحاسوب فقط
+  if (setup && srv && !onLabPC) {
+    el.innerHTML = String(html`
+    <div class="auth"><section class="auth-form-wrap" style="grid-column:1/-1">
+      <div class="auth-form">
+        <div class="auth-logo-sm" style="display:block">${raw(LOGO_SVG)}</div>
+        <h2>النظام لم يُجهَّز بعد</h2>
+        <p class="muted">حاسوب المختبر (<span dir="ltr">${srvHost}</span>) لا يحتوي على أي حساب حتى الآن.</p>
+        <div class="banner warn">${icon('alert')}<div>
+          1. افتح برنامج <b>مختبر الزوراء</b> على حاسوب المختبر وأنشئ حساب <b>مدير النظام</b>.<br>
+          2. من صفحة <b>المستخدمون</b> أنشئ حساباً لكل موظف.<br>
+          3. ارجع هنا واضغط «إعادة المحاولة» وسجّل الدخول باسم المستخدم وكلمة المرور.</div></div>
+        <button class="btn btn-primary btn-block btn-lg" id="retry">إعادة المحاولة</button>
+        <button type="button" class="link" id="change-server">تغيير عنوان حاسوب المختبر</button>
+      </div></section></div>`);
+    el.querySelector('#retry').onclick = () => render(el, { onDone });
+    el.querySelector('#change-server').onclick = () => renderConnect(el, { current: store.serverUrl, canCancel: true });
+    return;
+  }
 
   el.innerHTML = String(html`
   <div class="auth">

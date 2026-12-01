@@ -256,6 +256,8 @@ async function api(req, res, url) {
   }
 
   if (m === 'POST' && p === '/api/setup') {
+    // إنشاء حساب المدير الأول يتم من حاسوب المختبر نفسه فقط
+    if (!/^(::1|127\.|::ffff:127\.)/.test(ip)) throw httpError(403, 'إنشاء حساب مدير النظام يتم من برنامج المختبر على الحاسوب فقط');
     const b = await readBody(req);
     if (stmt.countUsers.get().n > 0) throw httpError(409, 'تم إعداد النظام مسبقاً');
     const username = validateNewUser(b);
