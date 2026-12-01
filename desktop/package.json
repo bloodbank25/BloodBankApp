@@ -1,7 +1,7 @@
 {
   "name": "zawraa-lab-desktop",
   "productName": "ZawraaLab",
-  "version": "1.1.0",
+  "version": "1.1.2",
   "description": "مختبر مركز صحي الزوراء – برنامج سطح المكتب",
   "author": "Al-Zawraa PHC Laboratory",
   "main": "main.js",
@@ -51,14 +51,15 @@
     },
     "nsis": {
       "oneClick": false,
-      "perMachine": false,
+      "perMachine": true,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
       "shortcutName": "مختبر الزوراء",
       "uninstallDisplayName": "مختبر الزوراء",
       "runAfterFinish": true,
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh"
     }
   }
 }

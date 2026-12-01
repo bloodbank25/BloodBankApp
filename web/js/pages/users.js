@@ -1,5 +1,13 @@
 import { html, raw, icon, toast, openModal, selectOptions, fmtDate, toISO, emptyState } from '../ui.js';
 import { store, ROLES, currentUser, audit } from '../core.js';
+import qrcode from '../vendor/qrcode.js';
+
+function qrSvg(text) {
+  const q = qrcode(0, 'M');
+  q.addData(text);
+  q.make();
+  return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+}
 
 const USER_RE = /^[a-z0-9._-]{3,24}$/;
 const roleOptions = Object.entries(ROLES).map(([v, r]) => ({ v, l: r.label }));
@@ -22,9 +30,12 @@ export default {
           <div class="muted">${users.length} حساب — ${users.filter(u => u.active).length} مفعّل</div>
           <div class="page-actions"><button class="btn btn-primary" id="add">${icon('plus')} إضافة مستخدم</button></div>
         </div>
-        ${store.mode === 'server' ? html`<div class="banner ok">${icon('device')} <div><b>حاسوب المختبر:</b> يثبّت الموظف تطبيق «مختبر الزوراء» على هاتفه، ثم يكتب عنوان الحاسوب:
-            ${serverAddrs.length ? serverAddrs.map(a => html` <b dir="ltr" class="url">${a.replace(/^http:\/\//, '')}</b>`) : html` <b dir="ltr">${store.serverUrl}</b>`}
-            ثم يدخل باسم المستخدم وكلمة المرور.<br><span class="muted">يجب أن يكون الهاتف على شبكة Wi-Fi المركز عند أول دخول، وبعدها يعمل التطبيق دون اتصال ويرفع البيانات تلقائياً.</span></div></div>`
+        ${store.mode === 'server' ? html`<div class="banner ok connect-banner">${icon('device')} <div class="connect-text"><b>ربط هواتف الموظفين بهذا الحاسوب</b><br>
+            <b>Android:</b> يثبّت تطبيق «مختبر الزوراء» ثم يكتب العنوان:
+            ${serverAddrs.length ? serverAddrs.map(a => html` <b dir="ltr" class="url">${a.replace(/^http:\/\//, '')}</b>`) : html` <b dir="ltr">${store.serverUrl}</b>`}<br>
+            <b>iPhone:</b> يفتح <b>الكاميرا</b> ويوجّهها إلى الرمز ← يضغط الرابط الظاهر فيفتح في Safari ← زر المشاركة ← «إضافة إلى الشاشة الرئيسية».<br>
+            <span class="muted">يجب أن يكون الهاتف على شبكة Wi-Fi المركز نفسها.</span></div>
+            <div class="qr-list">${serverAddrs.map(a => html`<figure class="qr-box">${raw(qrSvg(a))}<figcaption dir="ltr">${a.replace(/^http:\/\//, '')}</figcaption></figure>`)}</div></div>`
           : store.mode === 'local' ? html`<div class="banner warn">${icon('device')} <div><b>الوضع المحلي:</b> الحسابات تعمل على هذا الجهاز فقط. لكي يدخل العاملون من هواتفهم شغّل «خادم المختبر» على حاسوب المختبر (راجع README).</div></div>`
           : html`<div class="banner ok">${icon('cloud')} <div>يدخل العاملون من هواتفهم عبر الرابط: <b dir="ltr" class="url">${appUrl}</b> <button class="btn btn-ghost btn-sm" id="copy">نسخ الرابط</button><br><span class="muted">نصيحة: من متصفح الهاتف اختر «إضافة إلى الشاشة الرئيسية» ليعمل كتطبيق.</span></div></div>`}
         <div class="card">
