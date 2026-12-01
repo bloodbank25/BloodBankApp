@@ -21,7 +21,12 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const os = require('node:os');
 const { promisify } = require('node:util');
-const { DatabaseSync } = require('node:sqlite');
+let DatabaseSync;
+try { ({ DatabaseSync } = require('node:sqlite')); }
+catch (e) {
+  console.error(`\n  Node.js ${process.version} is too old. Install the LTS version (22.13 or newer) from https://nodejs.org\n`);
+  process.exit(1);
+}
 
 const VERSION = '1.1.0';
 const PORT = Number(process.env.PORT) || 8080;

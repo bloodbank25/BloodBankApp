@@ -25,15 +25,27 @@
   <div id="toasts" aria-live="polite"></div>
   <noscript><div class="boot"><p>يجب تفعيل JavaScript لتشغيل النظام.</p></div></noscript>
   <script>
-    // تنبيه في حال فتح الملف مباشرة من الجهاز (يجب تشغيله عبر رابط الموقع)
-    setTimeout(function () {
-      if (window.__labBooted) return;
+    // فتح الملف مباشرة من المجلد لا يعمل: يجب تشغيل النظام عبر خادم المختبر
+    function labFail(fileMode) {
       var a = document.getElementById('app');
-      a.innerHTML = '<div class="boot"><div class="boot-card"><h3>تعذر تشغيل النظام</h3><p>' +
-        (location.protocol === 'file:'
-          ? 'لا يمكن فتح النظام بالنقر المزدوج على الملف. افتحه من رابط الموقع (GitHub Pages) أو عبر خادم محلي — راجع ملف README.'
-          : 'المتصفح قديم أو لم تُحمّل ملفات النظام. حدّث المتصفح ثم أعد تحميل الصفحة.') + '</p></div></div>';
-    }, 4000);
+      a.innerHTML = '<div class="boot"><div class="boot-card" style="text-align:right;max-width:560px">' +
+        '<h3 style="margin-bottom:10px">' + (fileMode ? 'لا يُفتح النظام بهذه الطريقة' : 'تعذر تشغيل النظام') + '</h3>' +
+        (fileMode
+          ? '<p>فتحتَ الملف <b>index.html</b> مباشرة من المجلد، والمتصفح يمنع تشغيل النظام بهذه الطريقة.</p>' +
+            '<p><b>الطريقة الصحيحة:</b></p><ol style="line-height:2">' +
+            '<li>ارجع إلى المجلد الرئيسي <b>ZawraaLab</b> (المجلد الذي يحتوي على web و server).</li>' +
+            '<li>انقر مرتين على الملف <b dir="ltr">START.bat</b>.</li>' +
+            '<li>ستظهر نافذة سوداء (اتركها مفتوحة) وسيفتح النظام تلقائياً في المتصفح على العنوان <b dir="ltr">http://localhost:8080</b>.</li></ol>' +
+            '<p style="color:#677c86">إذا ظهرت رسالة جدار حماية Windows اختر «السماح». وإذا طلب تثبيت Node.js فاتبع التعليمات ثم أعد تشغيل START.bat.</p>'
+          : '<p>المتصفح قديم أو لم تُحمّل ملفات النظام. حدّث المتصفح (Chrome أو Edge) ثم أعد تحميل الصفحة.</p>') +
+        '</div></div>';
+    }
+    if (location.protocol === 'file:') {
+      window.__labBooted = true;
+      document.addEventListener('DOMContentLoaded', function () { labFail(true); });
+    } else {
+      setTimeout(function () { if (!window.__labBooted) labFail(false); }, 6000);
+    }
   </script>
   <script type="module" src="js/app.js"></script>
 </body>
