@@ -18,14 +18,34 @@
     "appId": "iq.nineveh.zawraa.lab.desktop",
     "productName": "ZawraaLab",
     "copyright": "Al-Zawraa PHC – Nineveh Health Directorate",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "package.json", "build/icon.png"],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "package.json",
+      "build/icon.png"
+    ],
     "extraResources": [
-      { "from": "../web", "to": "web", "filter": ["**/*", "!sw.js"] },
-      { "from": "../server/server.js", "to": "server/server.js" }
+      {
+        "from": "../web",
+        "to": "web"
+      },
+      {
+        "from": "../server/server.js",
+        "to": "server/server.js"
+      }
     ],
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.png",
       "artifactName": "ZawraaLab-Setup.${ext}"
     },
