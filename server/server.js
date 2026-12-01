@@ -433,17 +433,37 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+let maintenanceStarted = false;
+function startMaintenance() {
+  if (maintenanceStarted) return;
+  maintenanceStarted = true;
+  dailyBackup();
+  setInterval(dailyBackup, 60 * 60 * 1000);
+  setInterval(() => { // تنظيف سجلات العمليات القديمة
+    db.prepare('DELETE FROM ops WHERE at < ?').run(Date.now() - 90 * 86400000);
+  }, 24 * 60 * 60 * 1000);
+}
+
+/** تشغيل الخادم (يُستخدم من سطر الأوامر ومن برنامج سطح المكتب). يعيد Promise */
+function start() {
+  return new Promise((resolve, reject) => {
+    if (!fs.existsSync(path.join(WEB_DIR, 'index.html'))) return reject(new Error(`Web app not found in ${WEB_DIR}`));
+    server.once('error', reject);
+    server.listen(PORT, HOST, () => {
+      server.off('error', reject);
+      startMaintenance();
+      resolve({ port: PORT, addresses: lanAddresses(), dbFile: DB_FILE, backupDir: BACKUP_DIR });
+    });
+  });
+}
+
+function close() {
+  try { server.close(); } catch { /* */ }
+  try { db.close(); } catch { /* */ }
+}
+
 if (require.main === module) {
-  if (!fs.existsSync(path.join(WEB_DIR, 'index.html'))) {
-    console.error(`Web app not found in ${WEB_DIR}`);
-    process.exit(1);
-  }
-  server.listen(PORT, HOST, () => {
-    dailyBackup();
-    setInterval(dailyBackup, 60 * 60 * 1000);
-    setInterval(() => { // تنظيف سجلات العمليات القديمة
-      db.prepare('DELETE FROM ops WHERE at < ?').run(Date.now() - 90 * 86400000);
-    }, 24 * 60 * 60 * 1000);
+  start().then(() => {
     const line = '='.repeat(62);
     console.log(`\n${line}\n  Al-Zawraa PHC Laboratory server  v${VERSION}\n${line}`);
     console.log(`  On this computer : http://localhost:${PORT}`);
@@ -455,15 +475,14 @@ if (require.main === module) {
     console.log(`  Database : ${DB_FILE}`);
     console.log(`  Backups  : ${BACKUP_DIR}`);
     console.log(`${line}\n  Keep this window open. Close it to stop the server.\n${line}\n`);
-  });
-  server.on('error', e => {
-    if (e.code === 'EADDRINUSE') console.error(`Port ${PORT} is already in use. Is the server already running?`);
-    else console.error(e);
+  }).catch(e => {
+    if (e.code === 'EADDRINUSE') console.error(`Port ${PORT} is already in use. Is the server (or the desktop app) already running?`);
+    else console.error(e.message || e);
     process.exit(1);
   });
-  const stop = () => { try { db.close(); } catch { /* */ } process.exit(0); };
+  const stop = () => { close(); process.exit(0); };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 }
 
-module.exports = { server, db };
+module.exports = { start, close, lanAddresses, VERSION, PORT, DATA_DIR, DB_FILE, BACKUP_DIR };

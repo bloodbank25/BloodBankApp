@@ -94,9 +94,11 @@ export default {
           <p class="muted">ملف واحد (JSON) يحتوي جميع السجلات والإعدادات. احفظه دورياً (أسبوعياً على الأقل) في مكان آمن، فهو يحتوي بيانات صحية سرية.</p>
           <button class="btn btn-primary" id="export">${icon('download')} تنزيل النسخة الاحتياطية</button></div>
         <div class="card"><div class="card-head"><h3>${icon('upload')} استعادة نسخة احتياطية</h3></div>
-          ${store.mode === 'server' ? html`<p class="muted">البيانات محفوظة في قاعدة بيانات على حاسوب المختبر، ويحفظ الخادم نسخة احتياطية تلقائية <b>كل يوم</b> في المجلد <b dir="ltr">server/data/backups</b> (آخر 60 يوماً).</p>
-            <p class="muted">للاستعادة: أوقف الخادم، وانسخ ملف النسخة المطلوبة باسم <b dir="ltr">zawraa-lab.db</b> داخل <b dir="ltr">server/data</b>، ثم شغّل الخادم.</p>
-            <p class="muted">يُنصح بنسخ مجلد <b dir="ltr">server/data/backups</b> أسبوعياً إلى قرص خارجي (فلاش).</p>`
+          ${store.mode === 'server' ? html`<p class="muted">البيانات محفوظة في قاعدة بيانات على حاسوب المختبر، ويحفظ نسخة احتياطية تلقائية <b>كل يوم</b> (آخر 60 يوماً) في مجلد <b dir="ltr">backups</b> داخل مجلد البيانات:
+              <br>• برنامج سطح المكتب: <b dir="ltr">Documents\ZawraaLab-Data</b> (أو من أيقونة البرنامج بجانب الساعة ← «فتح مجلد البيانات»)
+              <br>• التشغيل عبر START.bat: <b dir="ltr">server\data</b></p>
+            <p class="muted">للاستعادة: أغلق البرنامج، وانسخ ملف النسخة المطلوبة باسم <b dir="ltr">zawraa-lab.db</b> داخل مجلد البيانات، ثم شغّله مجدداً.</p>
+            <p class="muted">يُنصح بنسخ مجلد <b dir="ltr">backups</b> أسبوعياً إلى قرص خارجي (فلاش).</p>`
           : store.canImport ? html`<p class="muted">تُدمج السجلات الموجودة في الملف مع البيانات الحالية (السجل بنفس المعرّف يُستبدل).</p>
             <input type="file" id="import-file" accept=".json,application/json">` : html`<p class="muted">في الوضع السحابي تُحفظ البيانات تلقائياً على خوادم Firebase مع نسخ احتياطي من Google. الاستعادة من ملف متاحة في الوضع المحلي فقط.</p>`}</div></div>`);
       tb.querySelector('#export').onclick = async () => {

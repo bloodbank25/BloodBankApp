@@ -1,0 +1,44 @@
+{
+  "name": "zawraa-lab-desktop",
+  "productName": "ZawraaLab",
+  "version": "1.1.0",
+  "description": "مختبر مركز صحي الزوراء – برنامج سطح المكتب",
+  "author": "Al-Zawraa PHC Laboratory",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "iq.nineveh.zawraa.lab.desktop",
+    "productName": "ZawraaLab",
+    "copyright": "Al-Zawraa PHC – Nineveh Health Directorate",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "package.json", "build/icon.png"],
+    "extraResources": [
+      { "from": "../web", "to": "web", "filter": ["**/*", "!sw.js"] },
+      { "from": "../server/server.js", "to": "server/server.js" }
+    ],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.png",
+      "artifactName": "ZawraaLab-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "مختبر الزوراء",
+      "uninstallDisplayName": "مختبر الزوراء",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

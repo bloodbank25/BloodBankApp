@@ -9,3 +9,5 @@ node_modules/
 
 # حزمة التنزيل (تُنشأ من المستودع نفسه)
 ZawraaLab.zip
+desktop/node_modules/
+desktop/dist/

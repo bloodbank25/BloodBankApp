@@ -76,9 +76,17 @@ export default {
           err.textContent = '';
           const g = n => (f.elements[n] ? String(f.elements[n].value).trim() : '');
           if (val === 'reset') {
-            const pw = prompt(`كلمة المرور الجديدة لـ ${u.fullName} (6 أحرف على الأقل):`);
+            const pw = await openModal({
+              title: `كلمة مرور جديدة لـ ${u.fullName}`,
+              body: String(html`<form novalidate><label class="field"><span>كلمة المرور الجديدة (6 أحرف على الأقل)</span><input name="npw" type="password" dir="ltr" autocomplete="new-password"></label><div class="form-error" role="alert"></div></form>`),
+              actions: [{ label: 'إلغاء', value: null }, { label: 'تعيين', value: 'ok', cls: 'btn-primary' }],
+              onAction: (v, m2) => {
+                const val = m2.querySelector('input[name=npw]').value;
+                if (val.length < 6) { m2.querySelector('.form-error').textContent = 'كلمة المرور 6 أحرف على الأقل'; return false; }
+                return val;
+              }
+            });
             if (!pw) return false;
-            if (pw.length < 6) { err.textContent = 'كلمة المرور قصيرة'; return false; }
             await store.resetPassword(u.uid, pw);
             audit('user', 'users', u.uid, 'تعيين كلمة مرور: ' + u.username);
             toast('تم تعيين كلمة المرور', 'success');

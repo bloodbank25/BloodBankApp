@@ -1,0 +1,61 @@
+# بناء برنامج سطح المكتب (Windows) لنظام مختبر مركز صحي الزوراء
+# يُنتج ملف التثبيت ZawraaLab-Setup.exe ويُنشره في صفحة Releases.
+name: Build Windows desktop app
+
+on:
+  push:
+    paths:
+      - 'web/**'
+      - 'server/**'
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Electron
+        run: npm install --no-audit --no-fund
+
+      - name: Build installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zawraa-lab-windows
+          path: desktop/dist/ZawraaLab-Setup.exe
+
+      - name: Publish download (Releases)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows-${{ github.run_number }}
+          name: برنامج مختبر الزوراء – Windows (بناء ${{ github.run_number }})
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ github.ref != 'refs/heads/main' }}
+          make_latest: false
+          body: |
+            ملف تثبيت **برنامج مختبر مركز صحي الزوراء** لحاسوب المختبر (Windows 10 / 11).
+
+            **التثبيت:** نزّل `ZawraaLab-Setup.exe` ← افتحه ← إذا ظهرت رسالة «Windows protected your PC» اضغط **More info** ثم **Run anyway** ← تثبيت.
+            ستظهر أيقونة **مختبر الزوراء** على سطح المكتب. عند أول تشغيل اختر **Allow** في رسالة جدار الحماية لكي تتصل الهواتف.
+          files: desktop/dist/ZawraaLab-Setup.exe
