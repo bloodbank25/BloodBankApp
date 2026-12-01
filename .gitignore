@@ -6,3 +6,6 @@ mobile/www/
 mobile/android/
 mobile/ios/
 node_modules/
+
+# حزمة التنزيل (تُنشأ من المستودع نفسه)
+ZawraaLab.zip
