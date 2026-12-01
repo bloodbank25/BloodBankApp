@@ -255,9 +255,35 @@ async function api(req, res, url) {
     return send(res, 200, { app: 'zawraa-lab', version: VERSION, needsSetup: stmt.countUsers.get().n === 0, center: centerName(), addresses: lanAddresses(), time: Date.now() });
   }
 
+  const isLoopback = /^(::1|127\.|::ffff:127\.)/.test(ip);
+
+  // ----- استعادة كلمة المرور (من حاسوب المختبر نفسه فقط) -----
+  if (m === 'GET' && p === '/api/local/accounts') {
+    if (!isLoopback) throw httpError(403, 'متاح من حاسوب المختبر فقط');
+    return send(res, 200, { users: stmt.allUsers.all().map(u => ({ username: u.username, fullName: u.full_name, role: u.role, active: !!u.active })) });
+  }
+  if (m === 'POST' && p === '/api/local/reset-password') {
+    if (!isLoopback) throw httpError(403, 'استعادة كلمة المرور متاحة من برنامج المختبر على الحاسوب فقط');
+    const b = await readBody(req);
+    const u = stmt.userByName.get(String(b.username || '').trim().toLowerCase());
+    if (!u) throw httpError(404, 'اسم المستخدم غير موجود');
+    if (String(b.password || '').length < 6) throw httpError(400, 'كلمة المرور 6 أحرف على الأقل');
+    const pw = await hashPassword(b.password);
+    tx(() => {
+      db.prepare('UPDATE users SET salt = ?, hash = ?, active = 1 WHERE uid = ?').run(pw.salt, pw.hash, u.uid);
+      stmt.deleteUserSessions.run(u.uid);
+      const now = Date.now();
+      const day = new Date(now - new Date(now).getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      const id = uid();
+      stmt.putRecord.run('audit', id, day, JSON.stringify({ id, date: day, at: now, uid: u.uid, userName: u.full_name, action: 'user', coll: 'users', recId: u.uid, summary: 'استعادة كلمة المرور من حاسوب المختبر: ' + u.username }), 0, nextSeq(), now);
+    });
+    failures.clear();
+    return send(res, 200, { ok: true });
+  }
+
   if (m === 'POST' && p === '/api/setup') {
     // إنشاء حساب المدير الأول يتم من حاسوب المختبر نفسه فقط
-    if (!/^(::1|127\.|::ffff:127\.)/.test(ip)) throw httpError(403, 'إنشاء حساب مدير النظام يتم من برنامج المختبر على الحاسوب فقط');
+    if (!isLoopback) throw httpError(403, 'إنشاء حساب مدير النظام يتم من برنامج المختبر على الحاسوب فقط');
     const b = await readBody(req);
     if (stmt.countUsers.get().n > 0) throw httpError(409, 'تم إعداد النظام مسبقاً');
     const username = validateNewUser(b);
