@@ -28,7 +28,7 @@ export async function render(el, { onDone }) {
           2. من صفحة <b>المستخدمون</b> أنشئ حساباً لكل موظف.<br>
           3. ارجع هنا واضغط «إعادة المحاولة» وسجّل الدخول باسم المستخدم وكلمة المرور.</div></div>
         <button class="btn btn-primary btn-block btn-lg" id="retry">إعادة المحاولة</button>
-        <button type="button" class="link" id="change-server">تغيير عنوان حاسوب المختبر</button>
+        <button type="button" class="link" id="change-server">البحث عن حاسوب المختبر / تغيير العنوان</button>
       </div></section></div>`);
     el.querySelector('#retry').onclick = () => render(el, { onDone });
     el.querySelector('#change-server').onclick = () => renderConnect(el, { current: store.serverUrl, canCancel: true });
@@ -68,7 +68,7 @@ export async function render(el, { onDone }) {
         ${srv ? html`<div class="auth-mode ${online ? 'cloud' : 'local'}">
           ${icon(online ? 'cloud' : 'cloudOff')}
           <span>${online ? html`متصل بحاسوب المختبر <b dir="ltr">${srvHost}</b>` : html`غير متصل بحاسوب المختبر (<span dir="ltr">${srvHost}</span>). يمكن الدخول بحساب سبق استخدامه على هذا الجهاز، وتُرفع البيانات لاحقاً.`}
-          <br><button type="button" class="link" id="change-server">تغيير عنوان حاسوب المختبر</button></span>
+          <br><button type="button" class="link" id="change-server">البحث عن حاسوب المختبر / تغيير العنوان</button></span>
         </div>` : html`<div class="auth-mode ${cloud ? 'cloud' : 'local'}">
           ${icon(cloud ? 'cloud' : 'device')}
           <span>${cloud ? 'الوضع السحابي: يمكن للعاملين الدخول من هواتفهم وأي جهاز' : 'الوضع المحلي: البيانات محفوظة على هذا الجهاز فقط'}

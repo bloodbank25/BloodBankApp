@@ -265,6 +265,11 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .banner .url { word-break: break-all; }
 .connect-banner { align-items: center; flex-wrap: wrap; }
 .connect-text { flex: 1; min-width: 240px; line-height: 1.9; }
+.scan-box { display: flex; flex-direction: column; gap: 6px; }
+.scan-bar { height: 8px; background: var(--surface-3); border-radius: 99px; overflow: hidden; }
+.scan-bar > div { height: 100%; width: 0; background: var(--primary); transition: width .2s; }
+.or-sep { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12.5px; margin: 4px 0; }
+.or-sep::before, .or-sep::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
 .qr-list { display: flex; gap: 10px; flex-wrap: wrap; }
 .qr-box { margin: 0; background: #fff; border-radius: 10px; padding: 8px; text-align: center; border: 1px solid var(--border); }
 .qr-box svg { width: 150px; height: 150px; display: block; }

@@ -113,12 +113,46 @@ const currentSeq = () => { const r = stmt.getMeta.get('seq'); return r ? Number(
 
 const publicUser = u => u && ({ uid: u.uid, username: u.username, fullName: u.full_name, role: u.role, jobTitle: u.job_title || '', active: !!u.active, createdAt: u.created_at });
 
+// الشبكات الوهمية (برامج الأجهزة الافتراضية، VPN، WSL...) لا تصل إليها الهواتف
+const VIRTUAL_IF = /(vethernet|virtualbox|vbox|vmware|hyper-?v|wsl|docker|loopback|bluetooth|tap-|tun\d|npcap|zerotier|hamachi|radmin|host-only|vpn|tailscale|wireguard|openvpn|fortinet|cisco)/i;
+const REAL_IF = /(wi-?fi|wlan|wireless|ethernet|local area connection|^eth|^en|^wl)/i;
+
+function addressScore(name, ip) {
+  let s = 0;
+  if (ip === learnedAddress) s += 1000;          // العنوان الذي اتصلت به الهواتف فعلاً
+  if (REAL_IF.test(name)) s += 100;
+  if (VIRTUAL_IF.test(name)) s -= 500;
+  if (/^192\.168\./.test(ip)) s += 50;
+  else if (/^10\./.test(ip)) s += 30;
+  else if (/^172\.(1[6-9]|2\d|3[01])\./.test(ip)) s += 10;
+  if (/^192\.168\.(56|99)\./.test(ip)) s -= 300; // شبكات VirtualBox الافتراضية
+  return s;
+}
+
+/** عناوين الحاسوب على الشبكة مرتبة: الأنسب للهواتف أولاً */
 function lanAddresses() {
-  const out = [];
-  for (const list of Object.values(os.networkInterfaces())) {
-    for (const a of list || []) if (a.family === 'IPv4' && !a.internal) out.push(`http://${a.address}:${PORT}`);
+  const found = [];
+  for (const [name, list] of Object.entries(os.networkInterfaces())) {
+    for (const a of list || []) {
+      if (a.family !== 'IPv4' && a.family !== 4) continue;
+      if (a.internal || a.address.startsWith('169.254.')) continue;
+      found.push({ name, ip: a.address, score: addressScore(name, a.address) });
+    }
   }
-  return out;
+  found.sort((x, y) => y.score - x.score);
+  return found.map(f => `http://${f.ip}:${PORT}`);
+}
+
+// تذكّر العنوان الذي تصل منه الهواتف فعلاً (ليظهر رمز QR واحد صحيح)
+let learnedAddress = '';
+try { const r = db.prepare("SELECT value FROM meta WHERE key = 'phoneAddress'").get(); learnedAddress = r ? r.value : ''; } catch { /* */ }
+function noteLocalAddress(req) {
+  const remote = req.socket.remoteAddress || '';
+  if (/^(::1|127\.|::ffff:127\.)/.test(remote)) return;
+  const local = String(req.socket.localAddress || '').replace(/^::ffff:/, '');
+  if (!/^\d+\.\d+\.\d+\.\d+$/.test(local) || local === learnedAddress) return;
+  learnedAddress = local;
+  try { db.prepare("INSERT INTO meta(key, value) VALUES('phoneAddress', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(local); } catch { /* */ }
 }
 
 function centerName() {
@@ -250,6 +284,7 @@ async function api(req, res, url) {
   const p = url.pathname.replace(/\/+$/, '');
   const m = req.method;
   const ip = req.socket.remoteAddress || '';
+  noteLocalAddress(req);
 
   if (m === 'GET' && p === '/api/info') {
     return send(res, 200, { app: 'zawraa-lab', version: VERSION, needsSetup: stmt.countUsers.get().n === 0, center: centerName(), addresses: lanAddresses(), time: Date.now() });

@@ -19,7 +19,8 @@ export default {
     const appUrl = location.origin + location.pathname;
     let users = [];
     let serverAddrs = [];
-    if (store.mode === 'server') { const info = await store.serverInfo(); serverAddrs = (info && info.addresses) || []; }
+    let primary = '';
+    if (store.mode === 'server') { const info = await store.serverInfo(); serverAddrs = (info && info.addresses) || []; primary = serverAddrs[0] || ''; }
 
     const load = async () => { users = (await store.listUsers()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)); draw(); };
 
@@ -31,11 +32,12 @@ export default {
           <div class="page-actions"><button class="btn btn-primary" id="add">${icon('plus')} إضافة مستخدم</button></div>
         </div>
         ${store.mode === 'server' ? html`<div class="banner ok connect-banner">${icon('device')} <div class="connect-text"><b>ربط هواتف الموظفين بهذا الحاسوب</b><br>
-            <b>Android:</b> يثبّت تطبيق «مختبر الزوراء» ثم يكتب العنوان:
-            ${serverAddrs.length ? serverAddrs.map(a => html` <b dir="ltr" class="url">${a.replace(/^http:\/\//, '')}</b>`) : html` <b dir="ltr">${store.serverUrl}</b>`}<br>
+            <b>Android:</b> يفتح تطبيق «مختبر الزوراء» ويضغط «البحث تلقائياً» أو يكتب العنوان:
+            ${primary ? html` <b dir="ltr" class="url">${primary.replace(/^http:\/\//, '')}</b>` : html` <b dir="ltr">${store.serverUrl}</b>`}<br>
             <b>iPhone:</b> يفتح <b>الكاميرا</b> ويوجّهها إلى الرمز ← يضغط الرابط الظاهر فيفتح في Safari ← زر المشاركة ← «إضافة إلى الشاشة الرئيسية».<br>
-            <span class="muted">يجب أن يكون الهاتف على شبكة Wi-Fi المركز نفسها.</span></div>
-            <div class="qr-list">${serverAddrs.map(a => html`<figure class="qr-box">${raw(qrSvg(a))}<figcaption dir="ltr">${a.replace(/^http:\/\//, '')}</figcaption></figure>`)}</div></div>`
+            <span class="muted">يجب أن يكون الهاتف على شبكة Wi-Fi المركز نفسها.</span>
+            ${serverAddrs.length > 1 ? html`<br><span class="muted">إذا لم يعمل العنوان أعلاه جرّب: ${serverAddrs.slice(1).map(a => html` <span dir="ltr">${a.replace(/^http:\/\//, '')}</span>`)}</span>` : ''}</div>
+            ${primary ? html`<div class="qr-list"><figure class="qr-box">${raw(qrSvg(primary))}<figcaption dir="ltr">${primary.replace(/^http:\/\//, '')}</figcaption></figure></div>` : ''}</div>`
           : store.mode === 'local' ? html`<div class="banner warn">${icon('device')} <div><b>الوضع المحلي:</b> الحسابات تعمل على هذا الجهاز فقط. لكي يدخل العاملون من هواتفهم شغّل «خادم المختبر» على حاسوب المختبر (راجع README).</div></div>`
           : html`<div class="banner ok">${icon('cloud')} <div>يدخل العاملون من هواتفهم عبر الرابط: <b dir="ltr" class="url">${appUrl}</b> <button class="btn btn-ghost btn-sm" id="copy">نسخ الرابط</button><br><span class="muted">نصيحة: من متصفح الهاتف اختر «إضافة إلى الشاشة الرئيسية» ليعمل كتطبيق.</span></div></div>`}
         <div class="card">
