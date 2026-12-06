@@ -168,10 +168,17 @@ async function startTunnel(srv) {
   tunnel.state = { enabled: !!cfg.enabled, status: 'off', url: '', domain, error: '' };
   srv.setPublicUrl('');
   if (!cfg.enabled || !cfg.authtoken || !domain) { refreshTrayMenu && tray && refreshTrayMenu(); return; }
+  let ngrok;
+  try { ngrok = require('@ngrok/ngrok'); }
+  catch (e) {
+    tunnel.state.status = 'error';
+    tunnel.state.error = 'مكوّن الاتصال من أي شبكة غير موجود في هذه النسخة (Lite). ثبّت النسخة الكاملة ZawraaLab-Setup.exe';
+    if (tray) refreshTrayMenu();
+    return;
+  }
   tunnel.state.status = 'connecting';
   try {
     const port = await srv.startTunnelListener();
-    const ngrok = require('@ngrok/ngrok');
     tunnel.listener = await ngrok.forward({
       addr: port, authtoken: cfg.authtoken, domain,
       onStatusChange: st => { tunnel.state.status = st === 'connected' ? 'connected' : 'connecting'; }

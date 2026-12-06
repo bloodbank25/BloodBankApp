@@ -40,10 +40,25 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npm run dist
 
+      # نسخة Lite دون مكوّن الاتصال من أي شبكة (لا تحجبها برامج الحماية)
+      - name: Build Lite installer (without ngrok)
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          mkdir -p full && mv dist/ZawraaLab-Setup.exe full/
+          rm -rf dist node_modules/@ngrok
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));delete p.dependencies['@ngrok/ngrok'];fs.writeFileSync('package.json',JSON.stringify(p,null,2))"
+          npx electron-builder --win --x64 --publish never -c.win.artifactName='ZawraaLab-Setup-Lite.${ext}'
+          mv full/ZawraaLab-Setup.exe dist/
+          ls -la dist/*.exe
+
       - uses: actions/upload-artifact@v4
         with:
           name: zawraa-lab-windows
-          path: desktop/dist/ZawraaLab-Setup.exe
+          path: |
+            desktop/dist/ZawraaLab-Setup.exe
+            desktop/dist/ZawraaLab-Setup-Lite.exe
 
       - name: Publish download (Releases)
         uses: softprops/action-gh-release@v2
@@ -58,4 +73,8 @@ jobs:
 
             **التثبيت:** نزّل `ZawraaLab-Setup.exe` ← افتحه ← إذا ظهرت رسالة «Windows protected your PC» اضغط **More info** ثم **Run anyway** ← تثبيت.
             ستظهر أيقونة **مختبر الزوراء** على سطح المكتب. عند أول تشغيل اختر **Allow** في رسالة جدار الحماية لكي تتصل الهواتف.
-          files: desktop/dist/ZawraaLab-Setup.exe
+
+            **ZawraaLab-Setup-Lite.exe**: نفس البرنامج دون مكوّن «الاتصال من أي شبكة» – استخدمه إذا حذف برنامج الحماية الملف الكامل.
+          files: |
+            desktop/dist/ZawraaLab-Setup.exe
+            desktop/dist/ZawraaLab-Setup-Lite.exe
