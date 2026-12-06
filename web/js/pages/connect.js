@@ -1,7 +1,7 @@
 import { html, raw, icon, esc } from '../ui.js';
 import { LOGO_SVG } from '../print.js';
 import { isNativeApp } from '../core.js';
-import { SERVER_KEY, SERVER_ID_KEY, normalizeServerUrl, probeServer, scanNetwork } from '../store/server.js';
+import { SERVER_KEY, normalizeServerUrl, probeServer, scanNetwork, rememberServerInfo } from '../store/server.js';
 
 /** شاشة ربط التطبيق بحاسوب المختبر */
 export async function renderConnect(el, { current = '', pending = 0, canCancel = false } = {}) {
@@ -59,7 +59,7 @@ export async function renderConnect(el, { current = '', pending = 0, canCancel =
     }
     ok.innerHTML = `${icon('checkCircle')} تم الاتصال بـ ${esc(info.center || 'حاسوب المختبر')}`;
     localStorage.setItem(SERVER_KEY, url);
-    if (info.id) localStorage.setItem(SERVER_ID_KEY, info.id);
+    rememberServerInfo(info);
     setTimeout(() => { history.replaceState(null, '', location.pathname + location.search + '#/dashboard'); location.reload(); }, 500);
   });
   // ---------- البحث التلقائي في الشبكة ----------
@@ -89,7 +89,7 @@ export async function renderConnect(el, { current = '', pending = 0, canCancel =
     box.classList.add('hidden');
     ok.innerHTML = `${icon('checkCircle')} تم العثور على ${esc(found.info.center || 'حاسوب المختبر')} – جارِ الاتصال…`;
     localStorage.setItem(SERVER_KEY, found.url);
-    if (found.info.id) localStorage.setItem(SERVER_ID_KEY, found.info.id);
+    rememberServerInfo(found.info);
     setTimeout(() => { history.replaceState(null, '', location.pathname + location.search + '#/dashboard'); location.reload(); }, 700);
   };
 

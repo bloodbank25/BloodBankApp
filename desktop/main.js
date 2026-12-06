@@ -50,7 +50,8 @@ async function boot() {
     // الخادم يعمل مسبقاً (مثلاً عبر START.bat) – نتصل به مباشرة
     serverInfo = { addresses: srv && srv.lanAddresses ? srv.lanAddresses() : [], external: true };
   }
-  app.on('before-quit', () => { quitting = true; try { srv && srv.close(); } catch (e) { /* */ } });
+  app.on('before-quit', () => { quitting = true; stopTunnel(); try { srv && srv.close(); } catch (e) { /* */ } });
+  if (srv && srv.setTunnelController) setupTunnel(srv);
 
   // منع دخول الحاسوب في وضع السكون أثناء عمل البرنامج (حتى لا تنقطع الهواتف)
   try { powerSaveBlocker.start('prevent-app-suspension'); } catch (e) { /* */ }
@@ -109,6 +110,7 @@ function refreshTrayMenu() {
     ...(addrs.length
       ? addrs.map(a => ({ label: `   ${a.replace('http://', '')}   (نسخ)`, click: () => clipboard.writeText(a.replace('http://', '')) }))
       : [{ label: '   غير متصل بشبكة', enabled: false }]),
+    { label: tunnel.state.status === 'connected' ? `الاتصال من أي شبكة: يعمل (${tunnel.state.domain})` : tunnel.state.enabled ? 'الاتصال من أي شبكة: جارِ الاتصال…' : 'الاتصال من أي شبكة: غير مفعّل', enabled: false },
     { type: 'separator' },
     { label: 'فتح مجلد البيانات والنسخ الاحتياطية', click: () => shell.openPath(process.env.DATA_DIR) },
     { label: 'التشغيل تلقائياً مع Windows', type: 'checkbox', checked: auto, click: item => { setAutostart(item.checked); refreshTrayMenu(); } },
@@ -143,3 +145,64 @@ function firstRunAutostart() {
 }
 
 app.on('window-all-closed', e => e.preventDefault && e.preventDefault()); // يبقى في شريط المهام
+
+// =====================================================================
+//  الاتصال من أي شبكة (بدون VPN) – نفق ngrok آمن (HTTPS)
+//  الإعداد محفوظ في مجلد البيانات: tunnel.json
+// =====================================================================
+let tunnel = { listener: null, state: { enabled: false, status: 'off', url: '', domain: '', error: '' }, retry: null };
+
+function tunnelFile() { return path.join(process.env.DATA_DIR, 'tunnel.json'); }
+function readTunnelConfig() { try { return JSON.parse(fs.readFileSync(tunnelFile(), 'utf8')); } catch (e) { return {}; } }
+const cleanDomain = d => String(d || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
+
+async function stopTunnel() {
+  clearTimeout(tunnel.retry);
+  if (tunnel.listener) { try { await tunnel.listener.close(); } catch (e) { /* */ } tunnel.listener = null; }
+}
+
+async function startTunnel(srv) {
+  await stopTunnel();
+  const cfg = readTunnelConfig();
+  const domain = cleanDomain(cfg.domain);
+  tunnel.state = { enabled: !!cfg.enabled, status: 'off', url: '', domain, error: '' };
+  srv.setPublicUrl('');
+  if (!cfg.enabled || !cfg.authtoken || !domain) { refreshTrayMenu && tray && refreshTrayMenu(); return; }
+  tunnel.state.status = 'connecting';
+  try {
+    const port = await srv.startTunnelListener();
+    const ngrok = require('@ngrok/ngrok');
+    tunnel.listener = await ngrok.forward({
+      addr: port, authtoken: cfg.authtoken, domain,
+      onStatusChange: st => { tunnel.state.status = st === 'connected' ? 'connected' : 'connecting'; }
+    });
+    tunnel.state.url = tunnel.listener.url();
+    tunnel.state.status = 'connected';
+    srv.setPublicUrl(tunnel.state.url);
+  } catch (e) {
+    tunnel.state.status = 'error';
+    tunnel.state.error = String((e && e.message) || e).slice(0, 300);
+    srv.setPublicUrl('');
+    tunnel.retry = setTimeout(() => startTunnel(srv), 60000); // إعادة المحاولة كل دقيقة
+  }
+  if (tray) refreshTrayMenu();
+}
+
+function setupTunnel(srv) {
+  srv.setTunnelController({
+    status: async () => ({ ...tunnel.state, hasToken: !!readTunnelConfig().authtoken }),
+    configure: async body => {
+      const cur = readTunnelConfig();
+      const next = {
+        enabled: !!body.enabled,
+        domain: cleanDomain(body.domain !== undefined ? body.domain : cur.domain),
+        authtoken: body.authtoken ? String(body.authtoken).trim() : cur.authtoken || ''
+      };
+      fs.mkdirSync(path.dirname(tunnelFile()), { recursive: true });
+      fs.writeFileSync(tunnelFile(), JSON.stringify(next, null, 2));
+      await startTunnel(srv);
+      return { ...tunnel.state, hasToken: !!next.authtoken };
+    }
+  });
+  startTunnel(srv);
+}

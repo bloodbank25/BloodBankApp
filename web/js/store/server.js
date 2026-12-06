@@ -23,7 +23,8 @@ const writeJSON = (k, v) => { try { if (v == null) localStorage.removeItem(k); e
 export function normalizeServerUrl(input) {
   let s = String(input || '').trim();
   if (!s) return '';
-  if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
+  // عنوان باسم نطاق (مثل xxx.ngrok-free.app) يكون https، وعنوان رقمي محلي يكون http
+  if (!/^https?:\/\//i.test(s)) s = (/[a-z]/i.test(s.split(/[:/]/)[0]) && !/^localhost/i.test(s) ? 'https://' : 'http://') + s;
   try {
     const u = new URL(s);
     if (!u.port && u.protocol === 'http:' && /^\d+\.\d+\.\d+\.\d+$/.test(u.hostname)) u.port = '8080';
@@ -35,7 +36,7 @@ export async function probeServer(base, timeout = 3000) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeout);
   try {
-    const r = await fetch(base + '/api/info', { signal: ctrl.signal, cache: 'no-store' });
+    const r = await fetch(base + '/api/info', { signal: ctrl.signal, cache: 'no-store', headers: base.startsWith('https:') ? { 'ngrok-skip-browser-warning': '1' } : {} });
     if (!r.ok) return null;
     const j = await r.json();
     return j && j.app === 'zawraa-lab' ? j : null;
@@ -76,6 +77,17 @@ export async function scanNetwork(hint, onProgress = () => {}, { accept = () => 
 }
 
 export const SERVER_ID_KEY = 'zlab.serverId';
+export const ALT_KEY = 'zlab.altAddrs';
+
+/** حفظ كل عناوين حاسوب المختبر (المحلية + من أي شبكة) لاستخدامها عند انقطاع العنوان الحالي */
+export function rememberServerInfo(info) {
+  if (!info) return;
+  try {
+    if (info.id) localStorage.setItem(SERVER_ID_KEY, info.id);
+    const all = [...(info.addresses || []), ...(info.remote || [])].map(normalizeServerUrl).filter(Boolean);
+    if (all.length) localStorage.setItem(ALT_KEY, JSON.stringify([...new Set(all)]));
+  } catch (e) { /* */ }
+}
 
 // تشفير محلي لكلمة المرور (للدخول دون اتصال فقط)
 const b64e = u8 => btoa(String.fromCharCode(...u8));
@@ -151,7 +163,7 @@ export async function createServerStore(baseUrl) {
     try {
       res = await fetch(base + '/api' + path, {
         method, cache: 'no-store', signal: ctrl.signal,
-        headers: { 'Content-Type': 'application/json', ...(auth && session ? { Authorization: 'Bearer ' + session.token } : {}) },
+        headers: { 'Content-Type': 'application/json', ...(base.startsWith('https:') ? { 'ngrok-skip-browser-warning': '1' } : {}), ...(auth && session ? { Authorization: 'Bearer ' + session.token } : {}) },
         body: body ? JSON.stringify(body) : undefined
       });
     } catch (e) {
@@ -272,18 +284,28 @@ export async function createServerStore(baseUrl) {
   // ---------- إعادة اكتشاف حاسوب المختبر إذا تغيّر عنوانه ----------
   let failures = 0, lastScan = 0, scanning = false;
   const knownId = () => { try { return localStorage.getItem(SERVER_ID_KEY) || ''; } catch (e) { return ''; } };
-  probeServer(base).then(info => { if (info && info.id) try { localStorage.setItem(SERVER_ID_KEY, info.id); } catch (e) { /* */ } });
+  probeServer(base).then(rememberServerInfo);
+  // تحديث العناوين المعروفة كل 10 دقائق (عند الاتصال)
+  setInterval(() => probeServer(base).then(rememberServerInfo), 10 * 60 * 1000);
 
   async function maybeRediscover() {
     const id = knownId();
     // لا نبحث إذا كانت الصفحة نفسها محمّلة من الحاسوب (مثل iPhone/المتصفح) أو لا نعرف معرّفه
-    if (!id || scanning || failures < 2 || Date.now() - lastScan < 120000) return;
-    if (location.origin === base || !/^http:\/\/\d+\.\d+\.\d+\.\d+/.test(base)) return;
-    scanning = true; lastScan = Date.now();
+    if (!id || scanning || location.origin === base) return;
+    scanning = true;
     try {
+      // 1) العناوين المعروفة للحاسوب (المحلية + عنوان «من أي شبكة») – سريع
+      const alts = readJSON(ALT_KEY, []).filter(a => a !== base);
+      for (const a of alts) {
+        const info = await probeServer(a, 4000);
+        if (info && info.id === id) { switchBase(a); rememberServerInfo(info); return; }
+      }
+      // 2) البحث في الشبكة المحلية (إذا تغيّر عنوان الحاسوب)
+      if (failures < 2 || Date.now() - lastScan < 120000 || !/^http:\/\/\d+\.\d+\.\d+\.\d+/.test(base)) return;
+      lastScan = Date.now();
       const found = await scanNetwork(base, () => {}, { accept: info => info.id === id, onlyHintSubnet: true })
         || await scanNetwork(base, () => {}, { accept: info => info.id === id });
-      if (found && found.url !== base) switchBase(found.url);
+      if (found && found.url !== base) { switchBase(found.url); rememberServerInfo(found.info); }
     } finally { scanning = false; }
   }
 
@@ -298,12 +320,32 @@ export async function createServerStore(baseUrl) {
     writeJSON(CREDS_KEY, creds);
     if (session) saveSession({ ...session, base: next });
     failures = 0;
-    window.dispatchEvent(new CustomEvent('lab:info', { detail: 'تغيّر عنوان حاسوب المختبر وتم الاتصال به تلقائياً: ' + next.replace('http://', '') }));
+    const remote = /^https:/.test(next) || /^http:\/\/100\./.test(next);
+    window.dispatchEvent(new CustomEvent('lab:info', { detail: remote ? 'أنت خارج شبكة المركز: تم الاتصال بحاسوب المختبر عبر الإنترنت' : 'تم الاتصال بحاسوب المختبر عبر شبكة المركز' }));
     kick(100);
   }
 
   // مزامنة دورية + عند عودة الاتصال أو فتح التطبيق
-  setInterval(() => { if (session) sync(); }, 20000);
+  // عبر الإنترنت (الاتصال من أي شبكة) نزامن كل دقيقتين لتوفير حصة الخدمة المجانية، ومحلياً كل 20 ثانية
+  let lastAuto = 0;
+  setInterval(() => {
+    if (!session) return;
+    const remote = base.startsWith('https:');
+    if (remote && Date.now() - lastAuto < 120000) return;
+    lastAuto = Date.now();
+    sync();
+    if (remote) preferLocal();
+  }, 20000);
+
+  // العودة إلى الشبكة المحلية (أسرع ومجانية) عند دخول المركز
+  async function preferLocal() {
+    const id = knownId();
+    if (!id) return;
+    for (const a of readJSON(ALT_KEY, []).filter(x => x.startsWith('http:') && x !== base)) {
+      const info = await probeServer(a, 1500);
+      if (info && info.id === id) { switchBase(a); return; }
+    }
+  }
   window.addEventListener('online', () => kick(300));
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') kick(300); });
 
@@ -333,6 +375,7 @@ export async function createServerStore(baseUrl) {
     onAuth(cb) { authCbs.add(cb); return () => authCbs.delete(cb); },
     onStatus(cb) { statusCbs.add(cb); cb({ ...status }); return () => statusCbs.delete(cb); },
     syncNow: () => sync(),
+    request: (path, opts) => call(path, opts),
     pendingCount: countOutbox,
     serverInfo: () => probeServer(base),
 

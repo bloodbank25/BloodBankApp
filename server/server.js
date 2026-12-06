@@ -138,13 +138,25 @@ function addressScore(name, ip) {
   return s;
 }
 
-/** عناوين الحاسوب على الشبكة مرتبة: الأنسب للهواتف أولاً */
+// عناوين Tailscale (الاتصال الآمن من أي شبكة) تقع في المجال 100.64.0.0/10
+const isRemoteIp = ip => { const m = /^100\.(\d+)\./.exec(ip); return !!m && +m[1] >= 64 && +m[1] <= 127; };
+
+/** عنوان الحاسوب للاتصال من أي شبكة (Tailscale) إن وُجد */
+function remoteAddresses() {
+  const out = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list || []) if ((a.family === 'IPv4' || a.family === 4) && isRemoteIp(a.address)) out.push(`http://${a.address}:${PORT}`);
+  }
+  return out;
+}
+
+/** عناوين الحاسوب على الشبكة المحلية مرتبة: الأنسب للهواتف أولاً */
 function lanAddresses() {
   const found = [];
   for (const [name, list] of Object.entries(os.networkInterfaces())) {
     for (const a of list || []) {
       if (a.family !== 'IPv4' && a.family !== 4) continue;
-      if (a.internal || a.address.startsWith('169.254.')) continue;
+      if (a.internal || a.address.startsWith('169.254.') || isRemoteIp(a.address)) continue;
       found.push({ name, ip: a.address, score: addressScore(name, a.address) });
     }
   }
@@ -233,7 +245,7 @@ function send(res, status, body, headers = {}) {
   res.writeHead(status, {
     'Content-Type': isBuf ? 'application/octet-stream' : 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, ngrok-skip-browser-warning',
     'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
     'Cache-Control': 'no-store',
     ...headers
@@ -292,14 +304,16 @@ function validateNewUser(b) {
 async function api(req, res, url) {
   const p = url.pathname.replace(/\/+$/, '');
   const m = req.method;
-  const ip = req.socket.remoteAddress || '';
-  noteLocalAddress(req);
+  // الطلبات القادمة عبر الاتصال من أي شبكة (النفق) لا تُعامل أبداً كطلبات من الحاسوب نفسه
+  const viaTunnel = !!req.viaTunnel;
+  const ip = viaTunnel ? String(req.headers['x-forwarded-for'] || 'tunnel').split(',')[0].trim() : (req.socket.remoteAddress || '');
+  if (!viaTunnel) noteLocalAddress(req);
 
   if (m === 'GET' && p === '/api/info') {
-    return send(res, 200, { app: 'zawraa-lab', id: SERVER_ID, version: VERSION, needsSetup: stmt.countUsers.get().n === 0, center: centerName(), addresses: lanAddresses(), time: Date.now() });
+    return send(res, 200, { app: 'zawraa-lab', id: SERVER_ID, version: VERSION, needsSetup: stmt.countUsers.get().n === 0, center: centerName(), addresses: lanAddresses(), remote: [...(publicUrl ? [publicUrl] : []), ...remoteAddresses()], time: Date.now() });
   }
 
-  const isLoopback = /^(::1|127\.|::ffff:127\.)/.test(ip);
+  const isLoopback = !viaTunnel && /^(::1|127\.|::ffff:127\.)/.test(ip);
 
   // ----- استعادة كلمة المرور (من حاسوب المختبر نفسه فقط) -----
   if (m === 'GET' && p === '/api/local/accounts') {
@@ -355,6 +369,14 @@ async function api(req, res, url) {
 
   if (m === 'POST' && p === '/api/logout') { stmt.deleteSession.run(user.token); return send(res, 200, { ok: true }); }
   if (m === 'GET' && p === '/api/me') return send(res, 200, { user: publicUser(user), seq: currentSeq() });
+
+  // ----- إعداد الاتصال من أي شبكة (مدير النظام على حاسوب المختبر فقط) -----
+  if (p === '/api/local/tunnel') {
+    if (!isLoopback || user.role !== 'admin') throw httpError(403, 'هذا الإعداد لمدير النظام من حاسوب المختبر فقط');
+    if (!tunnelController) return send(res, 200, { available: false });
+    if (m === 'GET') return send(res, 200, { available: true, ...(await tunnelController.status()) });
+    if (m === 'POST') { const b = await readBody(req); return send(res, 200, { available: true, ...(await tunnelController.configure(b)) }); }
+  }
 
   if (m === 'POST' && p === '/api/password') {
     const b = await readBody(req);
@@ -491,7 +513,7 @@ function dailyBackup() {
 }
 
 // ---------- التشغيل ----------
-const server = http.createServer(async (req, res) => {
+async function handle(req, res) {
   try {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname.startsWith('/api/')) {
@@ -503,7 +525,25 @@ const server = http.createServer(async (req, res) => {
     if (!e.status) console.error(e);
     send(res, e.status || 500, { error: e.status ? e.message : 'خطأ في الخادم' });
   }
-});
+}
+const server = http.createServer(handle);
+
+// ---------- الاتصال من أي شبكة (نفق آمن) ----------
+// النفق يتصل بمنفذ داخلي منفصل حتى تُميَّز طلباته عن طلبات الحاسوب نفسه
+const TUNNEL_PORT = PORT + 1;
+let tunnelServer = null;
+let publicUrl = '';
+let tunnelController = null;
+function startTunnelListener() {
+  if (tunnelServer) return Promise.resolve(TUNNEL_PORT);
+  return new Promise((resolve, reject) => {
+    tunnelServer = http.createServer((req, res) => { req.viaTunnel = true; handle(req, res); });
+    tunnelServer.once('error', e => { tunnelServer = null; reject(e); });
+    tunnelServer.listen(TUNNEL_PORT, '127.0.0.1', () => resolve(TUNNEL_PORT));
+  });
+}
+const setPublicUrl = url => { publicUrl = url || ''; };
+const setTunnelController = c => { tunnelController = c; };
 
 let maintenanceStarted = false;
 function startMaintenance() {
@@ -531,6 +571,7 @@ function start() {
 
 function close() {
   try { server.close(); } catch { /* */ }
+  try { tunnelServer && tunnelServer.close(); } catch { /* */ }
   try { db.close(); } catch { /* */ }
 }
 
@@ -557,4 +598,4 @@ if (require.main === module) {
   process.on('SIGTERM', stop);
 }
 
-module.exports = { start, close, lanAddresses, VERSION, PORT, DATA_DIR, DB_FILE, BACKUP_DIR };
+module.exports = { start, close, lanAddresses, remoteAddresses, startTunnelListener, setPublicUrl, setTunnelController, TUNNEL_PORT, VERSION, PORT, DATA_DIR, DB_FILE, BACKUP_DIR };

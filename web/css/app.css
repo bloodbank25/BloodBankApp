@@ -265,6 +265,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .banner .url { word-break: break-all; }
 .connect-banner { align-items: center; flex-wrap: wrap; }
 .connect-text { flex: 1; min-width: 240px; line-height: 1.9; }
+.steps { margin: 6px 0 10px; padding-inline-start: 20px; line-height: 1.9; }
 .scan-box { display: flex; flex-direction: column; gap: 6px; }
 .scan-bar { height: 8px; background: var(--surface-3); border-radius: 99px; overflow: hidden; }
 .scan-bar > div { height: 100%; width: 0; background: var(--primary); transition: width .2s; }

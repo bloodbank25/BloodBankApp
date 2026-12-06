@@ -13,7 +13,8 @@ export default {
   async render(el, { params, navigate }) {
     const tab = params.get('tab') || 'org';
     const s = settings();
-    const TABS = [['org', 'بيانات المؤسسة'], ['catalog', 'دليل الفحوصات ورموز الإحصاء'], ['backup', 'النسخ الاحتياطي'], ['about', 'حول النظام']];
+    const onLabPC = store.mode === 'server' && /^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(store.serverUrl);
+    const TABS = [['org', 'بيانات المؤسسة'], ['catalog', 'دليل الفحوصات ورموز الإحصاء'], ...(onLabPC ? [['remote', 'الاتصال من أي شبكة']] : []), ['backup', 'النسخ الاحتياطي'], ['about', 'حول النظام']];
     el.innerHTML = String(html`<div class="tabs tabs-page">${TABS.map(([k, l]) => html`<button data-tab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`)}</div><div id="tb"></div>`);
     el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => navigate(`settings?tab=${b.dataset.tab}`));
     const tb = el.querySelector('#tb');
@@ -86,6 +87,48 @@ export default {
         toast('تم الإرجاع', 'success');
         navigate('settings?tab=catalog&r=' + Date.now());
       };
+    }
+
+    if (tab === 'remote' && onLabPC) {
+      let st = {};
+      try { st = await store.request('/local/tunnel'); } catch (e) { st = { available: false, error: e.message }; }
+      const statusBadge = st.status === 'connected' ? html`<span class="badge st-done">${icon('check')} يعمل</span>`
+        : st.status === 'connecting' ? html`<span class="badge st-pending">جارِ الاتصال…</span>`
+        : st.status === 'error' ? html`<span class="badge st-pos">خطأ</span>` : html`<span class="badge">غير مفعّل</span>`;
+      tb.innerHTML = String(html`<div class="grid grid-2-1">
+        <form class="card" id="tun">
+          <div class="card-head"><h3>${icon('cloud')} الاتصال من أي شبكة (بدون VPN)</h3>${statusBadge}</div>
+          ${st.available === false ? html`<div class="banner warn">${icon('alert')}<div>هذه الميزة متاحة في برنامج «مختبر الزوراء» المثبّت على الحاسوب فقط.</div></div>` : html`
+          <p class="muted">يجعل التطبيق يعمل على الهواتف من <b>أي شبكة</b> (بيانات الهاتف، البيت، أي Wi-Fi) دون تثبيت أي شيء على الهواتف. الاتصال مشفّر (HTTPS).</p>
+          ${st.status === 'connected' ? html`<div class="banner ok">${icon('checkCircle')}<div>يعمل. العنوان من أي شبكة: <b dir="ltr" class="url">${st.url}</b><br><span class="muted">الهواتف تحفظه تلقائياً عند فتح التطبيق على شبكة المركز مرة واحدة.</span></div></div>` : ''}
+          ${st.status === 'error' ? html`<div class="banner warn">${icon('alert')}<div>تعذر الاتصال: <span dir="ltr">${st.error}</span><br>تأكد من الرمزين ومن وجود إنترنت على الحاسوب. يعيد البرنامج المحاولة كل دقيقة.</div></div>` : ''}
+          <label class="field"><span>Authtoken (رمز الحساب)</span><input name="authtoken" type="password" dir="ltr" autocomplete="off" placeholder="${st.hasToken ? 'محفوظ – اتركه فارغاً لعدم تغييره' : 'الصق الرمز هنا'}"></label>
+          <label class="field"><span>Domain (العنوان الثابت)</span><input name="domain" dir="ltr" value="${st.domain || ''}" placeholder="zawraa-lab.ngrok-free.app"></label>
+          <label class="field-inline" style="gap:8px;margin:10px 0"><input type="checkbox" name="enabled" ${raw(st.enabled ? 'checked' : '')}> <span>تفعيل الاتصال من أي شبكة</span></label>
+          <div class="form-error" role="alert"></div>
+          <div class="form-actions"><button class="btn btn-primary" type="submit">${icon('check')} حفظ وتشغيل</button></div>`}
+        </form>
+        <div class="card"><div class="card-head"><h3>كيف أحصل على الرمزين؟ (مرة واحدة، مجاناً)</h3></div>
+          <ol class="steps">
+            <li>على هذا الحاسوب افتح <b dir="ltr">dashboard.ngrok.com/signup</b> وأنشئ حساباً مجانياً (يمكن بحساب Google الخاص بالمختبر).</li>
+            <li>من القائمة اختر <b>Your Authtoken</b> واضغط <b>Copy</b>، ثم الصقه في خانة <b>Authtoken</b>.</li>
+            <li>من القائمة اختر <b>Domains</b> ثم <b>Create Domain</b> (أو انسخ النطاق المجاني الظاهر)، ثم انسخه إلى خانة <b>Domain</b>.</li>
+            <li>فعّل الخيار واضغط <b>حفظ وتشغيل</b>. عند ظهور «يعمل» افتح تطبيق الهاتف مرة واحدة على شبكة المركز.</li>
+          </ol>
+          <p class="muted">ملاحظة: الخطة المجانية لها حد شهري لعدد الطلبات؛ لذلك يزامن التطبيق عبر الإنترنت كل دقيقتين، ويعود تلقائياً إلى شبكة المركز (دون حدود) عند الدخول إليها.</p>
+        </div></div>`);
+      const f = tb.querySelector('#tun');
+      if (f && f.elements.domain) f.addEventListener('submit', async e => {
+        e.preventDefault();
+        const err = f.querySelector('.form-error'); err.textContent = '';
+        const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.innerHTML = '<span class="spinner sm"></span> جارِ الاتصال…';
+        try {
+          const r = await store.request('/local/tunnel', { method: 'POST', timeout: 60000, body: { enabled: f.elements.enabled.checked, domain: f.elements.domain.value, authtoken: f.elements.authtoken.value } });
+          toast(r.status === 'connected' ? 'الاتصال من أي شبكة يعمل الآن' : r.enabled ? 'تم الحفظ – ' + (r.error || 'جارِ الاتصال') : 'تم إيقاف الاتصال من أي شبكة', r.status === 'connected' ? 'success' : 'warn', 6000);
+          audit('settings', 'settings', 'tunnel', r.enabled ? 'تفعيل الاتصال من أي شبكة' : 'إيقاف الاتصال من أي شبكة');
+          navigate('settings?tab=remote&r=' + Date.now());
+        } catch (ex) { err.textContent = ex.message; btn.disabled = false; btn.textContent = 'حفظ وتشغيل'; }
+      });
     }
 
     if (tab === 'backup') {

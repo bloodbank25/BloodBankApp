@@ -29,33 +29,47 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     private ConnectivityManager connectivity;
-    private ConnectivityManager.NetworkCallback wifiCallback;
+    private ConnectivityManager.NetworkCallback callback;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        bindToWifi();
+        watchNetworks();
     }
 
-    /** Route the app's traffic over Wi-Fi whenever Wi-Fi is connected (the lab computer is on the local Wi-Fi). */
-    private void bindToWifi() {
+    /**
+     * When Wi-Fi is connected, send the app's traffic over Wi-Fi (the lab computer is on the
+     * local Wi-Fi, and Android may otherwise prefer mobile data if the Wi-Fi has no internet).
+     * When a VPN such as Tailscale is active, do not bind, so the secure "from anywhere" link works.
+     */
+    private void watchNetworks() {
         try {
             connectivity = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
             NetworkRequest request = new NetworkRequest.Builder()
-                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                 .build();
-            wifiCallback = new ConnectivityManager.NetworkCallback() {
-                @Override
-                public void onAvailable(Network network) {
-                    connectivity.bindProcessToNetwork(network);
-                }
-
-                @Override
-                public void onLost(Network network) {
-                    connectivity.bindProcessToNetwork(null);
-                }
+            callback = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) { reevaluate(); }
+                @Override public void onLost(Network network) { reevaluate(); }
+                @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) { reevaluate(); }
             };
-            connectivity.registerNetworkCallback(request, wifiCallback);
+            connectivity.registerNetworkCallback(request, callback);
+            reevaluate();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private synchronized void reevaluate() {
+        try {
+            Network wifi = null;
+            boolean vpn = false;
+            for (Network n : connectivity.getAllNetworks()) {
+                NetworkCapabilities c = connectivity.getNetworkCapabilities(n);
+                if (c == null) continue;
+                if (c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) vpn = true;
+                else if (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) wifi = n;
+            }
+            connectivity.bindProcessToNetwork(vpn ? null : wifi);
         } catch (Exception ignored) {
         }
     }
@@ -63,7 +77,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         try {
-            if (connectivity != null && wifiCallback != null) connectivity.unregisterNetworkCallback(wifiCallback);
+            if (connectivity != null && callback != null) connectivity.unregisterNetworkCallback(callback);
         } catch (Exception ignored) {
         }
         super.onDestroy();

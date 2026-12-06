@@ -19,8 +19,9 @@ export default {
     const appUrl = location.origin + location.pathname;
     let users = [];
     let serverAddrs = [];
-    let primary = '';
-    if (store.mode === 'server') { const info = await store.serverInfo(); serverAddrs = (info && info.addresses) || []; primary = serverAddrs[0] || ''; }
+    let primary = '', remoteAddrs = [];
+    if (store.mode === 'server') { const info = await store.serverInfo(); serverAddrs = (info && info.addresses) || []; remoteAddrs = (info && info.remote) || []; primary = serverAddrs[0] || ''; }
+    const remoteHttps = remoteAddrs.find(a => a.startsWith('https:')) || '';
 
     const load = async () => { users = (await store.listUsers()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)); draw(); };
 
@@ -40,6 +41,12 @@ export default {
             ${primary ? html`<div class="qr-list"><figure class="qr-box">${raw(qrSvg(primary))}<figcaption dir="ltr">${primary.replace(/^http:\/\//, '')}</figcaption></figure></div>` : ''}</div>`
           : store.mode === 'local' ? html`<div class="banner warn">${icon('device')} <div><b>الوضع المحلي:</b> الحسابات تعمل على هذا الجهاز فقط. لكي يدخل العاملون من هواتفهم شغّل «خادم المختبر» على حاسوب المختبر (راجع README).</div></div>`
           : html`<div class="banner ok">${icon('cloud')} <div>يدخل العاملون من هواتفهم عبر الرابط: <b dir="ltr" class="url">${appUrl}</b> <button class="btn btn-ghost btn-sm" id="copy">نسخ الرابط</button><br><span class="muted">نصيحة: من متصفح الهاتف اختر «إضافة إلى الشاشة الرئيسية» ليعمل كتطبيق.</span></div></div>`}
+        ${store.mode === 'server' ? html`<div class="card"><div class="card-head"><h3>${icon('cloud')} الاتصال من أي شبكة (خارج المركز وبيانات الهاتف)</h3>
+            ${remoteHttps ? html`<span class="badge st-done">يعمل</span>` : html`<span class="badge st-pending">غير مفعّل</span>`}</div>
+          ${remoteHttps ? html`<p>الهواتف تتصل بهذا الحاسوب من أي شبكة على العنوان: <b dir="ltr" class="url">${remoteHttps.replace(/^https:\/\//, '')}</b></p>
+              <p class="muted">يحفظه تطبيق الهاتف تلقائياً عند فتحه مرة واحدة على شبكة المركز، ثم يتحول إليه خارج المركز ويعود إلى شبكة المركز عند الدخول إليها.</p>`
+            : html`<p class="muted">لكي يعمل التطبيق من أي شبكة دون VPN ودون تثبيت شيء على الهواتف: <a href="#/settings?tab=remote">الإعدادات ← الاتصال من أي شبكة</a> (من هذا الحاسوب).</p>`}
+        </div>` : ''}
         <div class="card">
           ${users.length ? html`<div class="table-wrap"><table class="table table-cards">
             <thead><tr><th>الاسم</th><th>اسم المستخدم</th><th>العنوان الوظيفي</th><th>الصلاحية</th><th>الحالة</th><th>تاريخ الإنشاء</th><th></th></tr></thead>
