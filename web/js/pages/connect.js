@@ -1,7 +1,7 @@
 import { html, raw, icon, esc } from '../ui.js';
 import { LOGO_SVG } from '../print.js';
 import { isNativeApp } from '../core.js';
-import { SERVER_KEY, normalizeServerUrl, probeServer } from '../store/server.js';
+import { SERVER_KEY, SERVER_ID_KEY, normalizeServerUrl, probeServer, scanNetwork } from '../store/server.js';
 
 /** شاشة ربط التطبيق بحاسوب المختبر */
 export async function renderConnect(el, { current = '', pending = 0, canCancel = false } = {}) {
@@ -59,6 +59,7 @@ export async function renderConnect(el, { current = '', pending = 0, canCancel =
     }
     ok.innerHTML = `${icon('checkCircle')} تم الاتصال بـ ${esc(info.center || 'حاسوب المختبر')}`;
     localStorage.setItem(SERVER_KEY, url);
+    if (info.id) localStorage.setItem(SERVER_ID_KEY, info.id);
     setTimeout(() => { history.replaceState(null, '', location.pathname + location.search + '#/dashboard'); location.reload(); }, 500);
   });
   // ---------- البحث التلقائي في الشبكة ----------
@@ -88,6 +89,7 @@ export async function renderConnect(el, { current = '', pending = 0, canCancel =
     box.classList.add('hidden');
     ok.innerHTML = `${icon('checkCircle')} تم العثور على ${esc(found.info.center || 'حاسوب المختبر')} – جارِ الاتصال…`;
     localStorage.setItem(SERVER_KEY, found.url);
+    if (found.info.id) localStorage.setItem(SERVER_ID_KEY, found.info.id);
     setTimeout(() => { history.replaceState(null, '', location.pathname + location.search + '#/dashboard'); location.reload(); }, 700);
   };
 
@@ -97,33 +99,3 @@ export async function renderConnect(el, { current = '', pending = 0, canCancel =
   if (local) local.onclick = () => { localStorage.removeItem(SERVER_KEY); location.reload(); };
 }
 
-/**
- * البحث عن حاسوب المختبر في الشبكة المحلية (المنفذ 8080)
- * يبدأ بالشبكة الفرعية للعنوان السابق ثم الشبكات الشائعة في الراوترات.
- */
-async function scanNetwork(hint, onProgress) {
-  const prefixes = [];
-  const m = String(hint || '').match(/(\d+\.\d+\.\d+)\.\d+/);
-  if (m) prefixes.push(m[1]);
-  for (const p of ['192.168.0', '192.168.1', '192.168.100', '192.168.8', '192.168.2', '192.168.10', '192.168.43', '10.0.0', '192.168.18']) {
-    if (p && !prefixes.includes(p)) prefixes.push(p);
-  }
-  const targets = [];
-  // العنوان السابق أولاً، ثم بقية العناوين
-  if (m) targets.push(normalizeServerUrl(m[0]));
-  for (const p of prefixes) for (let i = 1; i <= 254; i++) targets.push(`http://${p}.${i}:8080`);
-  const list = [...new Set(targets)];
-  let done = 0, result = null, idx = 0;
-  const worker = async () => {
-    while (!result && idx < list.length) {
-      const url = list[idx++];
-      const info = await probeServer(url, 1800);
-      done++;
-      if (done % 8 === 0 || info) onProgress(done, list.length);
-      if (info && !result) result = { url, info };
-    }
-  };
-  await Promise.all(Array.from({ length: 48 }, worker));
-  onProgress(list.length, list.length);
-  return result;
-}

@@ -25,7 +25,7 @@ export const FIREBASE_CONFIG = null;
 // النطاق الداخلي لأسماء المستخدمين (لا يُرسل إليه أي بريد – يُستخدم فقط لتسجيل الدخول)
 export const USERNAME_DOMAIN = 'zawraa-lab.app';
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.2.1';
 
 // القيم الافتراضية للإعدادات (يمكن تعديلها من صفحة الإعدادات داخل النظام)
 export const DEFAULT_SETTINGS = {

@@ -42,6 +42,41 @@ export async function probeServer(base, timeout = 3000) {
   } catch (e) { return null; } finally { clearTimeout(t); }
 }
 
+/**
+ * البحث عن حاسوب المختبر في الشبكة المحلية (المنفذ 8080).
+ * يبدأ بالشبكة الفرعية للعنوان السابق ثم الشبكات الشائعة في الراوترات.
+ * accept(info): لقبول حاسوب معيّن فقط (مثلاً بنفس المعرّف).
+ */
+export async function scanNetwork(hint, onProgress = () => {}, { accept = () => true, onlyHintSubnet = false } = {}) {
+  const prefixes = [];
+  const m = String(hint || '').match(/(\d+\.\d+\.\d+)\.\d+/);
+  if (m) prefixes.push(m[1]);
+  if (!onlyHintSubnet || !m) {
+    for (const p of ['192.168.0', '192.168.1', '192.168.100', '192.168.8', '192.168.2', '192.168.10', '192.168.43', '10.0.0', '192.168.18']) {
+      if (!prefixes.includes(p)) prefixes.push(p);
+    }
+  }
+  const targets = [];
+  if (m) targets.push(normalizeServerUrl(m[0]));
+  for (const p of prefixes) for (let i = 1; i <= 254; i++) targets.push(`http://${p}.${i}:8080`);
+  const list = [...new Set(targets)];
+  let done = 0, result = null, idx = 0;
+  const worker = async () => {
+    while (!result && idx < list.length) {
+      const url = list[idx++];
+      const info = await probeServer(url, 1800);
+      done++;
+      if (done % 8 === 0 || info) onProgress(done, list.length);
+      if (info && !result && accept(info)) result = { url, info };
+    }
+  };
+  await Promise.all(Array.from({ length: 48 }, worker));
+  onProgress(list.length, list.length);
+  return result;
+}
+
+export const SERVER_ID_KEY = 'zlab.serverId';
+
 // تشفير محلي لكلمة المرور (للدخول دون اتصال فقط)
 const b64e = u8 => btoa(String.fromCharCode(...u8));
 const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -69,7 +104,7 @@ function openDB() {
 }
 
 export async function createServerStore(baseUrl) {
-  const base = baseUrl.replace(/\/+$/, '');
+  let base = baseUrl.replace(/\/+$/, '');
   const db = await openDB();
   const os = (name, mode = 'readonly') => db.transaction(name, mode).objectStore(name);
   const write = (names, fn) => new Promise((res, rej) => {
@@ -220,16 +255,51 @@ export async function createServerStore(baseUrl) {
         if (!r.more) break;
       }
       const now = Date.now();
+      failures = 0;
       try { localStorage.setItem('zlab.lastSync', String(now)); } catch (e) { /* */ }
       pushStatus({ state: 'online', lastSync: now, error: '' });
     } catch (e) {
       pushStatus({ state: e.offline ? 'offline' : 'error', error: e.message });
+      if (e.offline) { failures++; maybeRediscover(); }
     } finally {
       syncing = false;
       changed.forEach(c => emit(c));
       await refreshPending();
       if (again) { again = false; kick(100); }
     }
+  }
+
+  // ---------- إعادة اكتشاف حاسوب المختبر إذا تغيّر عنوانه ----------
+  let failures = 0, lastScan = 0, scanning = false;
+  const knownId = () => { try { return localStorage.getItem(SERVER_ID_KEY) || ''; } catch (e) { return ''; } };
+  probeServer(base).then(info => { if (info && info.id) try { localStorage.setItem(SERVER_ID_KEY, info.id); } catch (e) { /* */ } });
+
+  async function maybeRediscover() {
+    const id = knownId();
+    // لا نبحث إذا كانت الصفحة نفسها محمّلة من الحاسوب (مثل iPhone/المتصفح) أو لا نعرف معرّفه
+    if (!id || scanning || failures < 2 || Date.now() - lastScan < 120000) return;
+    if (location.origin === base || !/^http:\/\/\d+\.\d+\.\d+\.\d+/.test(base)) return;
+    scanning = true; lastScan = Date.now();
+    try {
+      const found = await scanNetwork(base, () => {}, { accept: info => info.id === id, onlyHintSubnet: true })
+        || await scanNetwork(base, () => {}, { accept: info => info.id === id });
+      if (found && found.url !== base) switchBase(found.url);
+    } finally { scanning = false; }
+  }
+
+  function switchBase(next) {
+    const old = base;
+    base = next;
+    api.serverUrl = next;
+    try { localStorage.setItem(SERVER_KEY, next); } catch (e) { /* */ }
+    // نقل بيانات الدخول دون اتصال إلى العنوان الجديد
+    const creds = readJSON(CREDS_KEY, {});
+    for (const k of Object.keys(creds)) if (k.startsWith(old + '|')) creds[next + k.slice(old.length)] = creds[k];
+    writeJSON(CREDS_KEY, creds);
+    if (session) saveSession({ ...session, base: next });
+    failures = 0;
+    window.dispatchEvent(new CustomEvent('lab:info', { detail: 'تغيّر عنوان حاسوب المختبر وتم الاتصال به تلقائياً: ' + next.replace('http://', '') }));
+    kick(100);
   }
 
   // مزامنة دورية + عند عودة الاتصال أو فتح التطبيق

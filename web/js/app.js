@@ -244,6 +244,7 @@ async function boot() {
   window.addEventListener('online', () => { updateNetwork(); toast('عاد الاتصال – تتم مزامنة البيانات', 'success'); });
   window.addEventListener('offline', () => { updateNetwork(); toast('انقطع الاتصال – سيتم الحفظ محلياً والمزامنة لاحقاً', 'warn'); });
   window.addEventListener('lab:error', e => toast(e.detail, 'error', 6000));
+  window.addEventListener('lab:info', e => { toast(e.detail, 'success', 6000); updateNetwork(); });
   let lastQueued = 0;
   window.addEventListener('lab:queued', () => { if (Date.now() - lastQueued > 8000) { lastQueued = Date.now(); toast('حُفظ على الجهاز وسيُرفع للخادم عند توفر الاتصال', 'warn'); } });
 

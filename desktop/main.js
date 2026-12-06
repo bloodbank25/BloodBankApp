@@ -4,7 +4,7 @@
 //  - يشغّل خادم المختبر داخله لتتصل به هواتف الموظفين
 //  - عند إغلاق النافذة يبقى في شريط المهام (بجانب الساعة) لكي تستمر مزامنة الهواتف
 // =====================================================================
-const { app, BrowserWindow, Tray, Menu, dialog, shell, nativeImage, clipboard } = require('electron');
+const { app, BrowserWindow, Tray, Menu, dialog, shell, nativeImage, clipboard, powerSaveBlocker } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 
@@ -51,6 +51,9 @@ async function boot() {
     serverInfo = { addresses: srv && srv.lanAddresses ? srv.lanAddresses() : [], external: true };
   }
   app.on('before-quit', () => { quitting = true; try { srv && srv.close(); } catch (e) { /* */ } });
+
+  // منع دخول الحاسوب في وضع السكون أثناء عمل البرنامج (حتى لا تنقطع الهواتف)
+  try { powerSaveBlocker.start('prevent-app-suspension'); } catch (e) { /* */ }
 
   createTray();
   createWindow(!startHidden);

@@ -103,6 +103,15 @@ const stmt = {
   allLive: db.prepare('SELECT coll, data FROM records WHERE deleted = 0 ORDER BY coll, seq')
 };
 
+// معرّف ثابت لهذا الحاسوب (حتى تتعرف عليه الهواتف عند تغيّر عنوانه)
+const SERVER_ID = (() => {
+  const r = stmt.getMeta.get('serverId');
+  if (r) return r.value;
+  const id = crypto.randomBytes(12).toString('hex');
+  stmt.setMeta.run('serverId', id);
+  return id;
+})();
+
 function nextSeq() {
   const r = stmt.getMeta.get('seq');
   const n = (r ? Number(r.value) : 0) + 1;
@@ -287,7 +296,7 @@ async function api(req, res, url) {
   noteLocalAddress(req);
 
   if (m === 'GET' && p === '/api/info') {
-    return send(res, 200, { app: 'zawraa-lab', version: VERSION, needsSetup: stmt.countUsers.get().n === 0, center: centerName(), addresses: lanAddresses(), time: Date.now() });
+    return send(res, 200, { app: 'zawraa-lab', id: SERVER_ID, version: VERSION, needsSetup: stmt.countUsers.get().n === 0, center: centerName(), addresses: lanAddresses(), time: Date.now() });
   }
 
   const isLoopback = /^(::1|127\.|::ffff:127\.)/.test(ip);

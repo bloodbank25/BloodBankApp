@@ -1,7 +1,7 @@
 {
   "name": "zawraa-lab-desktop",
   "productName": "ZawraaLab",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "مختبر مركز صحي الزوراء – برنامج سطح المكتب",
   "author": "Al-Zawraa PHC Laboratory",
   "main": "main.js",
