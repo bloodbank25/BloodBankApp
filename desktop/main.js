@@ -48,8 +48,7 @@ if (!app.requestSingleInstanceLock()) {
 async function boot() {
   Menu.setApplicationMenu(null);
   app.setAppUserModelId(OFFLINE ? 'iq.nineveh.zawraa.lab.offline' : 'iq.nineveh.zawraa.lab.desktop');
-  if (OFFLINE) await offerDataCopy();
-  else firstRunAutostart();
+  if (!OFFLINE) firstRunAutostart();
 
   let srv;
   // محرك قاعدة بيانات بديل للأنظمة القديمة (Windows 7): يُمرَّر للخادم لأنه خارج حزمة البرنامج
@@ -67,6 +66,7 @@ async function boot() {
     serverInfo = { addresses: srv && srv.lanAddresses ? srv.lanAddresses() : [], external: true };
   }
   app.on('before-quit', () => { quitting = true; stopTunnel(); try { srv && srv.close(); } catch (e) { /* */ } });
+  if (srv && srv.mergeFromBuffers && !(serverInfo && serverInfo.external)) await offerMergeOld(srv);
   if (OFFLINE) {
     // دون اتصال: نافذة واحدة فقط، وإغلاقها يُنهي البرنامج
     quitting = true;
@@ -238,26 +238,52 @@ function setupTunnel(srv) {
 }
 
 // =====================================================================
-//  النسخة المحمولة: نقل البيانات من البرنامج المثبّت (عند أول تشغيل)
+//  دمج بيانات قديمة: يبحث عند التشغيل عن ملفات بيانات قديمة ويعرض دمجها
+//  (جذر الفلاش مثل E:\zawraa-lab.db، ومجلد البرنامج المثبّت سابقاً)
 // =====================================================================
-async function offerDataCopy() {
+async function offerMergeOld(srv) {
   try {
-    const target = path.join(process.env.DATA_DIR, 'zawraa-lab.db');
-    if (fs.existsSync(target)) return;
-    const source = path.join(app.getPath('documents'), 'ZawraaLab-Data', 'zawraa-lab.db');
-    if (!fs.existsSync(source)) return;
-    const r = await dialog.showMessageBox({
-      type: 'question', buttons: ['نعم، انسخ البيانات', 'لا، ابدأ بنظام فارغ'], defaultId: 0, cancelId: 1, title: APP_NAME,
-      message: 'وُجدت بيانات البرنامج المثبّت على هذا الحاسوب',
-      detail: 'هل تريد نسخ جميع البيانات (المراجعون، النتائج، السجلات، الحسابات) إلى هذه النسخة على الفلاش؟\n\nمهم: أغلق البرنامج المثبّت أولاً (زر أيمن على أيقونته بجانب الساعة ← إنهاء البرنامج) ثم اضغط «نعم».'
-    });
-    if (r.response !== 0) return;
-    fs.mkdirSync(process.env.DATA_DIR, { recursive: true });
-    for (const ext of ['', '-wal', '-shm']) {
-      if (fs.existsSync(source + ext)) fs.copyFileSync(source + ext, target + ext);
+    const own = path.resolve(process.env.DATA_DIR, 'zawraa-lab.db').toLowerCase();
+    const roots = new Set([path.parse(APP_DIR).root, path.parse(process.env.DATA_DIR).root]);
+    const candidates = [
+      ...[...roots].map(r => path.join(r, 'zawraa-lab.db')),
+      path.join(path.dirname(APP_DIR), 'zawraa-lab.db'),
+      path.join(app.getPath('documents'), 'ZawraaLab-Data', 'zawraa-lab.db'),
+      process.env.USERPROFILE && path.join(process.env.USERPROFILE, 'Documents', 'ZawraaLab-Data', 'zawraa-lab.db'),
+      process.env.OneDrive && path.join(process.env.OneDrive, 'Documents', 'ZawraaLab-Data', 'zawraa-lab.db')
+    ].filter(Boolean);
+    const seen = new Set();
+    const doneFile = path.join(process.env.DATA_DIR, 'merged-sources.json');
+    let done = {};
+    try { done = JSON.parse(fs.readFileSync(doneFile, 'utf8')); } catch (e) { done = {}; }
+    for (const file of candidates) {
+      const key = path.resolve(file).toLowerCase();
+      if (seen.has(key) || key === own || !fs.existsSync(file)) continue;
+      seen.add(key);
+      const st = fs.statSync(file);
+      const wal = file + '-wal';
+      const walSize = fs.existsSync(wal) ? fs.statSync(wal).size : 0;
+      const sig = `${st.size}:${walSize}:${Math.round(st.mtimeMs)}`;
+      if (done[key] === sig || done[key] === 'never') continue;
+      const r = await dialog.showMessageBox({
+        type: 'question', title: APP_NAME, defaultId: 0, cancelId: 1,
+        buttons: ['دمج البيانات', 'لاحقاً', 'لا تسأل عن هذا الملف مرة أخرى'],
+        message: 'وُجد ملف بيانات قديم لمختبر الزوراء',
+        detail: `الملف: ${file}\nالحجم: ${Math.round((st.size + walSize) / 1024)} كيلوبايت – آخر تعديل: ${new Date(st.mtimeMs).toLocaleString('en-GB')}\n\nهل تريد دمج بياناته (المراجعون، النتائج، السجلات، الحسابات) مع البيانات الحالية؟\nلا يُحذف أي شيء من البيانات الحالية، ولا تتكرر السجلات الموجودة.`
+      });
+      if (r.response === 2) { done[key] = 'never'; fs.writeFileSync(doneFile, JSON.stringify(done, null, 2)); continue; }
+      if (r.response !== 0) continue;
+      try {
+        const stats = await srv.mergeFromBuffers(fs.readFileSync(file), walSize ? fs.readFileSync(wal) : null);
+        done[key] = sig;
+        fs.writeFileSync(doneFile, JSON.stringify(done, null, 2));
+        await dialog.showMessageBox({
+          type: 'info', title: APP_NAME, message: 'تم دمج البيانات القديمة بنجاح',
+          detail: `أُضيف: ${stats.added} سجل\nحُدّث: ${stats.updated} سجل\nموجود مسبقاً (لم يتكرر): ${stats.skipped}\nحسابات مستخدمين جديدة: ${stats.users}\n\nيمكن الدخول بالحسابات القديمة أو الحالية.`
+        });
+      } catch (e) {
+        dialog.showErrorBox(APP_NAME, 'تعذر دمج الملف ' + file + ':\n' + (e.message || e));
+      }
     }
-    await dialog.showMessageBox({ type: 'info', title: APP_NAME, message: 'تم نسخ البيانات بنجاح', detail: 'البيانات الآن محفوظة على الفلاش في المجلد: ' + process.env.DATA_DIR });
-  } catch (e) {
-    dialog.showErrorBox(APP_NAME, 'تعذر نسخ البيانات: ' + (e.message || e));
-  }
+  } catch (e) { console.error('merge offer failed', e); }
 }

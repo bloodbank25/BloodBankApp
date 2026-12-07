@@ -66,6 +66,71 @@ function mergeWal(dbBuf, walBuf) {
   return out;
 }
 
+/** فتح ملف قاعدة بيانات مرفوع (قديم) للقراءة فقط – يعيد دالة all(sql) */
+async function openUploadedDb(dbBuf, walBuf) {
+  if (DatabaseSync) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zlab-merge-'));
+    const file = path.join(dir, 'old.db');
+    fs.writeFileSync(file, dbBuf);
+    if (walBuf && walBuf.length) fs.writeFileSync(file + '-wal', walBuf);
+    const odb = new DatabaseSync(file);
+    return { all: sql => odb.prepare(sql).all(), close: () => { try { odb.close(); } catch { /* */ } try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* */ } } };
+  }
+  const SQL = await initSqlJs();
+  let buf = walBuf && walBuf.length ? mergeWal(dbBuf, walBuf) : dbBuf;
+  if (buf.length > 19 && buf[18] === 2) { buf = Buffer.from(buf); buf[18] = 1; buf[19] = 1; }
+  const odb = new SQL.Database(buf);
+  return {
+    all: sql => { const r = odb.exec(sql)[0]; return r ? r.values.map(v => Object.fromEntries(r.columns.map((c, i) => [c, v[i]]))) : []; },
+    close: () => { try { odb.close(); } catch { /* */ } }
+  };
+}
+
+/** دمج بيانات ملف قديم مع البيانات الحالية دون حذف شيء. يعيد إحصائية الدمج */
+async function mergeFromBuffers(dbBuf, walBuf) {
+    if (dbBuf.length < 512 || dbBuf.toString('latin1', 0, 15) !== 'SQLite format 3') throw httpError(400, 'الملف المختار ليس ملف بيانات المختبر (zawraa-lab.db)');
+    let odb;
+    try { odb = await openUploadedDb(dbBuf, walBuf); } catch (e) { throw httpError(400, 'تعذر فتح الملف: ' + e.message); }
+    const stats = { added: 0, updated: 0, skipped: 0, users: 0, settings: 0 };
+    try {
+      let oldRecords, oldUsers;
+      try {
+        oldRecords = odb.all('SELECT coll, id, date, data, deleted FROM records');
+        oldUsers = odb.all('SELECT * FROM users');
+      } catch (e) { throw httpError(400, 'الملف لا يحتوي على بيانات مختبر الزوراء'); }
+      tx(() => {
+        for (const r of oldRecords) {
+          if (r.deleted || !r.data || !ALL_COLLS.has(r.coll)) { stats.skipped++; continue; }
+          const incoming = JSON.parse(r.data);
+          const row = stmt.getRecord.get(r.coll, r.id);
+          const cur = row && !row.deleted ? JSON.parse(row.data) : null;
+          if (r.coll === 'kv') {
+            if (cur) {
+              // الإعدادات: نُبقي الحالية ونضيف أسماء الأطباء والفاحصين القديمة
+              if (r.id === 'settings/main') {
+                const mergedList = k => [...new Set([...(cur[k] || []), ...(incoming[k] || [])])];
+                const next = { ...incoming, ...cur, doctors: mergedList('doctors'), examiners: mergedList('examiners') };
+                if (JSON.stringify(next) !== JSON.stringify(cur)) { stmt.putRecord.run('kv', r.id, null, JSON.stringify(next), 0, nextSeq(), Date.now()); stats.settings++; }
+              } else stats.skipped++;
+              continue;
+            }
+            stmt.putRecord.run('kv', r.id, null, r.data, 0, nextSeq(), Date.now()); stats.settings++;
+            continue;
+          }
+          if (!cur) { stmt.putRecord.run(r.coll, r.id, r.date, r.data, 0, nextSeq(), Date.now()); stats.added++; continue; }
+          if ((incoming.updatedAt || 0) > (cur.updatedAt || 0)) { stmt.putRecord.run(r.coll, r.id, r.date, r.data, 0, nextSeq(), Date.now()); stats.updated++; }
+          else stats.skipped++;
+        }
+        for (const u of oldUsers) {
+          if (stmt.userByName.get(u.username) || stmt.userById.get(u.uid)) continue;
+          stmt.insertUser.run(u.uid, u.username, u.full_name, u.role, u.job_title || '', u.active ? 1 : 0, u.created_at || Date.now(), u.salt, u.hash);
+          stats.users++;
+        }
+      });
+    } finally { odb.close(); }
+    return stats;
+}
+
 /** قاعدة بيانات sql.js بنفس واجهة DatabaseSync: تعمل في الذاكرة وتُحفظ في الملف تلقائياً */
 function openSqlJs(file) {
   let inner = null, saveTimer = null, dirty = false;
@@ -472,6 +537,16 @@ async function api(req, res, url) {
   if (m === 'GET' && p === '/api/me') return send(res, 200, { user: publicUser(user), seq: currentSeq() });
 
   // ----- إعداد الاتصال من أي شبكة (مدير النظام على حاسوب المختبر فقط) -----
+  // ----- دمج بيانات من ملف قديم (مدير النظام على حاسوب المختبر فقط) -----
+  if (m === 'POST' && p === '/api/local/merge') {
+    if (!isLoopback || user.role !== 'admin') throw httpError(403, 'دمج البيانات لمدير النظام من حاسوب المختبر فقط');
+    const b = await readBody(req, 400 * 1024 * 1024);
+    const dbBuf = Buffer.from(String(b.db || ''), 'base64');
+    const walBuf = b.wal ? Buffer.from(String(b.wal), 'base64') : null;
+    const stats = await mergeFromBuffers(dbBuf, walBuf);
+    return send(res, 200, { ok: true, ...stats });
+  }
+
   if (p === '/api/local/tunnel') {
     if (!isLoopback || user.role !== 'admin') throw httpError(403, 'هذا الإعداد لمدير النظام من حاسوب المختبر فقط');
     if (!tunnelController) return send(res, 200, { available: false });
@@ -703,4 +778,4 @@ if (require.main === module) {
   process.on('SIGTERM', stop);
 }
 
-module.exports = { mergeWal, start, close, lanAddresses, remoteAddresses, startTunnelListener, setPublicUrl, setTunnelController, TUNNEL_PORT, VERSION, PORT, DATA_DIR, DB_FILE, BACKUP_DIR };
+module.exports = { mergeWal, mergeFromBuffers, start, close, lanAddresses, remoteAddresses, startTunnelListener, setPublicUrl, setTunnelController, TUNNEL_PORT, VERSION, PORT, DATA_DIR, DB_FILE, BACKUP_DIR };

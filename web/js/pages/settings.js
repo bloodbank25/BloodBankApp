@@ -138,7 +138,13 @@ export default {
     }
 
     if (tab === 'backup') {
-      tb.innerHTML = String(html`<div class="grid grid-2">
+      const canMerge = store.mode === 'server' && /^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(store.serverUrl);
+      tb.innerHTML = String(html`${canMerge ? html`<div class="card"><div class="card-head"><h3>${icon('upload')} دمج بيانات من ملف قديم</h3></div>
+          <p class="muted">لإضافة بيانات مراجعين قديمة (من البرنامج القديم أو حاسوب آخر) إلى البيانات الحالية <b>دون حذف أي شيء</b>. اختر الملف <b dir="ltr">zawraa-lab.db</b> (ومعه <b dir="ltr">zawraa-lab.db-wal</b> إن وُجد).</p>
+          <input type="file" id="merge-file" multiple>
+          <div class="form-actions"><button class="btn btn-primary" id="merge-btn">${icon('upload')} دمج البيانات</button></div>
+          <div id="merge-result"></div></div>` : ''}
+        <div class="grid grid-2">
         <div class="card"><div class="card-head"><h3>${icon('download')} تصدير نسخة احتياطية</h3></div>
           <p class="muted">ملف واحد (JSON) يحتوي جميع السجلات والإعدادات. احفظه دورياً (أسبوعياً على الأقل) في مكان آمن، فهو يحتوي بيانات صحية سرية.</p>
           <button class="btn btn-primary" id="export">${icon('download')} تنزيل النسخة الاحتياطية</button></div>
@@ -151,6 +157,22 @@ export default {
             <p class="muted">يُنصح بنسخ مجلد <b dir="ltr">backups</b> أسبوعياً إلى قرص خارجي (فلاش).</p>`
           : store.canImport ? html`<p class="muted">تُدمج السجلات الموجودة في الملف مع البيانات الحالية (السجل بنفس المعرّف يُستبدل).</p>
             <input type="file" id="import-file" accept=".json,application/json">` : html`<p class="muted">في الوضع السحابي تُحفظ البيانات تلقائياً على خوادم Firebase مع نسخ احتياطي من Google. الاستعادة من ملف متاحة في الوضع المحلي فقط.</p>`}</div></div>`);
+      const mergeBtn = tb.querySelector('#merge-btn');
+      if (mergeBtn) mergeBtn.onclick = async () => {
+        const files = [...tb.querySelector('#merge-file').files];
+        const dbFile = files.find(f => !/-wal$|-shm$/i.test(f.name));
+        const walFile = files.find(f => /-wal$/i.test(f.name));
+        if (!dbFile) { toast('اختر ملف البيانات القديم zawraa-lab.db', 'error'); return; }
+        const b64 = async f => { const u8 = new Uint8Array(await f.arrayBuffer()); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+        mergeBtn.disabled = true; mergeBtn.innerHTML = '<span class="spinner sm"></span> جارِ الدمج…';
+        try {
+          const r = await store.request('/local/merge', { method: 'POST', timeout: 300000, body: { db: await b64(dbFile), wal: walFile ? await b64(walFile) : null } });
+          tb.querySelector('#merge-result').innerHTML = String(html`<div class="banner ok">${icon('checkCircle')}<div><b>تم الدمج بنجاح.</b> أُضيف ${r.added} سجل، وحُدّث ${r.updated}، ولم يتكرر ${r.skipped} (موجود مسبقاً)، وحسابات جديدة: ${r.users}.</div></div>`);
+          audit('import', 'system', '', `دمج بيانات قديمة: +${r.added} سجل`);
+          store.syncNow && store.syncNow();
+        } catch (ex) { toast(ex.message, 'error', 8000); }
+        mergeBtn.disabled = false; mergeBtn.innerHTML = 'دمج البيانات';
+      };
       tb.querySelector('#export').onclick = async () => {
         const data = await store.exportAll();
         downloadFile(`zawraa-lab-backup-${todayISO()}.json`, JSON.stringify(data), 'application/json');
