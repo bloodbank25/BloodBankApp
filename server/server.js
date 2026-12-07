@@ -34,6 +34,38 @@ if (!DatabaseSync) {
   }
 }
 
+/**
+ * دمج ملف السجل (-wal) في ملف قاعدة البيانات.
+ * يحدث هذا عند نسخ قاعدة بيانات من البرنامج القديم وهو مفتوح: جزء من البيانات يبقى في ملف -wal.
+ * يطبّق الصفحات المؤكدة (committed) فقط، ويعيد ملفاً عادياً يقرؤه sql.js.
+ */
+function mergeWal(dbBuf, walBuf) {
+  if (!walBuf || walBuf.length < 32) return dbBuf;
+  const magic = walBuf.readUInt32BE(0);
+  if (magic !== 0x377f0682 && magic !== 0x377f0683) return dbBuf;
+  const pageSize = walBuf.readUInt32BE(8);
+  const salt1 = walBuf.readUInt32BE(16), salt2 = walBuf.readUInt32BE(20);
+  const frameSize = 24 + pageSize;
+  const frames = [];
+  let lastCommit = -1, dbPages = 0;
+  for (let off = 32; off + frameSize <= walBuf.length; off += frameSize) {
+    if (walBuf.readUInt32BE(off + 8) !== salt1 || walBuf.readUInt32BE(off + 12) !== salt2) break;
+    frames.push({ pgno: walBuf.readUInt32BE(off), data: walBuf.subarray(off + 24, off + 24 + pageSize) });
+    const commitSize = walBuf.readUInt32BE(off + 4);
+    if (commitSize > 0) { lastCommit = frames.length - 1; dbPages = commitSize; }
+  }
+  if (lastCommit < 0) return dbBuf;
+  const out = Buffer.alloc(dbPages * pageSize);
+  dbBuf.copy(out, 0, 0, Math.min(dbBuf.length, out.length));
+  for (let i = 0; i <= lastCommit; i++) {
+    const f = frames[i];
+    if (f.pgno >= 1 && f.pgno <= dbPages) f.data.copy(out, (f.pgno - 1) * pageSize);
+  }
+  out[18] = 1; out[19] = 1; // وضع السجل التقليدي بدل WAL
+  out.writeUInt32BE(dbPages, 28);
+  return out;
+}
+
 /** قاعدة بيانات sql.js بنفس واجهة DatabaseSync: تعمل في الذاكرة وتُحفظ في الملف تلقائياً */
 function openSqlJs(file) {
   let inner = null, saveTimer = null, dirty = false;
@@ -57,7 +89,16 @@ function openSqlJs(file) {
     } finally { st.free(); }
   };
   const ready = initSqlJs().then(SQL => {
-    inner = fs.existsSync(file) ? new SQL.Database(fs.readFileSync(file)) : new SQL.Database();
+    let buf = fs.existsSync(file) ? fs.readFileSync(file) : null;
+    const wal = file + '-wal';
+    let merged = false;
+    if (buf && fs.existsSync(wal) && fs.statSync(wal).size > 0) { buf = mergeWal(buf, fs.readFileSync(wal)); merged = true; }
+    else if (buf && buf.length > 19 && buf[18] === 2) { buf = Buffer.from(buf); buf[18] = 1; buf[19] = 1; }
+    inner = buf ? new SQL.Database(buf) : new SQL.Database();
+    if (merged) {
+      // حفظ نسخة من الملفات الأصلية ثم إزالة ملف السجل بعد الدمج
+      for (const ext of ['-wal', '-shm']) { try { if (fs.existsSync(file + ext)) fs.renameSync(file + ext, file + ext + '.merged-' + Date.now()); } catch { /* */ } }
+    }
     for (const q of queue.splice(0)) inner.exec(q);
     dirty = true; save();
   });
@@ -455,7 +496,7 @@ async function api(req, res, url) {
     const rows = stmt.changes.all(since, limit);
     const changes = rows.map(r => ({ coll: r.coll, id: r.id, deleted: !!r.deleted, seq: r.seq, data: r.deleted ? null : JSON.parse(r.data) }));
     const last = rows.length ? rows[rows.length - 1].seq : Math.max(since, currentSeq());
-    return send(res, 200, { changes, seq: last, more: rows.length === limit });
+    return send(res, 200, { changes, seq: last, more: rows.length === limit, id: serverId() });
   }
 
   if (m === 'POST' && p === '/api/sync') {
@@ -662,4 +703,4 @@ if (require.main === module) {
   process.on('SIGTERM', stop);
 }
 
-module.exports = { start, close, lanAddresses, remoteAddresses, startTunnelListener, setPublicUrl, setTunnelController, TUNNEL_PORT, VERSION, PORT, DATA_DIR, DB_FILE, BACKUP_DIR };
+module.exports = { mergeWal, start, close, lanAddresses, remoteAddresses, startTunnelListener, setPublicUrl, setTunnelController, TUNNEL_PORT, VERSION, PORT, DATA_DIR, DB_FILE, BACKUP_DIR };

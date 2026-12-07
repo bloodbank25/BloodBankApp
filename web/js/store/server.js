@@ -239,8 +239,23 @@ export async function createServerStore(baseUrl) {
       // 2) جلب التغييرات من حاسوب المختبر
       const pendingKeys = new Set((await req(os('outbox').getAll())).map(i => i.op.coll + '/' + i.op.id));
       let since = ((await req(os('meta').get('cursor'))) || {}).value || 0;
+      let mirrorOf = ((await req(os('meta').get('mirrorOf'))) || {}).value || '';
       for (;;) {
         const r = await call('/sync?since=' + since, { timeout: 60000 });
+        // تغيّرت قاعدة البيانات على الحاسوب (استبدال الملف/نقل البيانات): نعيد تحميل كل شيء من البداية
+        if (r.id && r.id !== mirrorOf && (mirrorOf || since > 0)) {
+          await write([...RECORDS, 'kv', 'meta'], t => {
+            for (const st of [...RECORDS, 'kv']) t.objectStore(st).clear();
+            t.objectStore('meta').put({ key: 'cursor', value: 0 });
+            t.objectStore('meta').put({ key: 'mirrorOf', value: r.id });
+          });
+          [...RECORDS].forEach(c => changed.add(c));
+          since = 0;
+          mirrorOf = r.id;
+          window.dispatchEvent(new CustomEvent('lab:info', { detail: 'تم تحميل البيانات من حاسوب المختبر من جديد' }));
+          continue;
+        }
+        if (r.id && !mirrorOf) { mirrorOf = r.id; await write(['meta'], t => t.objectStore('meta').put({ key: 'mirrorOf', value: r.id })); }
         if (r.changes.length) {
           const byStore = new Map();
           for (const ch of r.changes) {
