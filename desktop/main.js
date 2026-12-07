@@ -7,6 +7,17 @@
 const { app, BrowserWindow, Tray, Menu, dialog, shell, nativeImage, clipboard, powerSaveBlocker } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
+
+// Windows 7 / 8: بيئة الحماية (sandbox) وتسريع الرسوميات في Chromium تسبب انهياراً عند التشغيل
+// على بعض الأجهزة القديمة (الخطأ 0xc0000005)، لذلك نعطّلهما فيها
+const OLD_WINDOWS = process.platform === 'win32' && /^6\.[0-3]\./.test(os.release());
+if (OLD_WINDOWS || process.env.ZLAB_SAFE_MODE === '1') {
+  app.commandLine.appendSwitch('no-sandbox');
+  app.commandLine.appendSwitch('disable-gpu-sandbox');
+  app.commandLine.appendSwitch('disable-gpu');
+  app.disableHardwareAcceleration();
+}
 
 const APP_NAME = 'مختبر الزوراء';
 const RES = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
@@ -87,7 +98,7 @@ function createWindow(show = true) {
   win = new BrowserWindow({
     width: 1366, height: 860, minWidth: 900, minHeight: 600,
     title: APP_NAME, icon: ICON, show: false, backgroundColor: '#0c3442', autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: false }
+    webPreferences: { contextIsolation: true, sandbox: !OLD_WINDOWS, spellcheck: false }
   });
   win.removeMenu();
   win.loadURL(URL);

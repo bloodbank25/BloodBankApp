@@ -1,6 +1,6 @@
 // Service Worker – تشغيل النظام دون اتصال وتسريع التحميل
 // عند نشر تحديث غيّر رقم الإصدار أدناه
-const VERSION = 'zawraa-lab-v1.5.0';
+const VERSION = 'zawraa-lab-v1.5.1';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/fonts.css',
   'assets/fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2', 'assets/fonts/ibm-plex-sans-arabic-arabic-500-normal.woff2',
