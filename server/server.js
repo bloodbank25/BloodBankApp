@@ -21,16 +21,70 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const os = require('node:os');
 const { promisify } = require('node:util');
-let DatabaseSync;
-try { ({ DatabaseSync } = require('node:sqlite')); }
-catch (e) {
-  console.error(`\n  Node.js ${process.version} is too old. Install the LTS version (22.13 or newer) from https://nodejs.org\n`);
-  process.exit(1);
+// محرك قاعدة البيانات: SQLite المدمج في Node.js الحديث، أو sql.js (SQLite بتقنية WebAssembly)
+// على الأنظمة القديمة مثل Windows 7 (برنامج سطح المكتب المبني على Electron 22)
+let DatabaseSync = null;
+try { if (process.env.ZLAB_DB !== 'sqljs') ({ DatabaseSync } = require('node:sqlite')); } catch (e) { DatabaseSync = null; }
+let initSqlJs = null;
+if (!DatabaseSync) {
+  try { initSqlJs = global.__zlabSqlJs || require('sql.js'); }
+  catch (e) {
+    console.error(`\n  Node.js ${process.version} is too old. Install the LTS version (22.13 or newer) from https://nodejs.org\n`);
+    process.exit(1);
+  }
+}
+
+/** قاعدة بيانات sql.js بنفس واجهة DatabaseSync: تعمل في الذاكرة وتُحفظ في الملف تلقائياً */
+function openSqlJs(file) {
+  let inner = null, saveTimer = null, dirty = false;
+  const queue = [];
+  const norm = v => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v);
+  const save = () => {
+    if (!inner || !dirty) return;
+    dirty = false;
+    const tmp = file + '.tmp';
+    fs.writeFileSync(tmp, Buffer.from(inner.export()));
+    fs.renameSync(tmp, file);
+  };
+  const schedule = () => { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(save, 300); };
+  const rows = (sql, params) => {
+    const st = inner.prepare(sql);
+    try {
+      st.bind(params.map(norm));
+      const out = [];
+      while (st.step()) out.push(st.getAsObject());
+      return out;
+    } finally { st.free(); }
+  };
+  const ready = initSqlJs().then(SQL => {
+    inner = fs.existsSync(file) ? new SQL.Database(fs.readFileSync(file)) : new SQL.Database();
+    for (const q of queue.splice(0)) inner.exec(q);
+    dirty = true; save();
+  });
+  return {
+    kind: 'sql.js', ready,
+    exec(sql) {
+      if (!inner) { queue.push(sql); return; }
+      inner.exec(sql);
+      if (!/^\s*(BEGIN|PRAGMA)/i.test(sql)) schedule();
+    },
+    prepare(sql) {
+      return {
+        get: (...p) => rows(sql, p)[0],
+        all: (...p) => rows(sql, p),
+        run: (...p) => { inner.run(sql, p.map(norm)); schedule(); }
+      };
+    },
+    backupTo(target) { fs.writeFileSync(target, Buffer.from(inner.export())); },
+    close() { clearTimeout(saveTimer); dirty = true; save(); }
+  };
 }
 
 const VERSION = '1.1.0';
 const PORT = Number(process.env.PORT) || 8080;
-const HOST = process.env.HOST || '0.0.0.0';
+// النسخة المحمولة «دون اتصال»: تعمل على هذا الحاسوب فقط (لا هواتف ولا شبكة)
+const OFFLINE_ONLY = process.env.ZLAB_OFFLINE === '1';
+const HOST = process.env.HOST || (OFFLINE_ONLY ? '127.0.0.1' : '0.0.0.0');
 const WEB_DIR = path.resolve(process.env.WEB_DIR || path.join(__dirname, '..', 'web'));
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
@@ -44,7 +98,7 @@ const USER_RE = /^[a-z0-9._-]{3,24}$/;
 
 fs.mkdirSync(BACKUP_DIR, { recursive: true });
 const DB_FILE = path.join(DATA_DIR, 'zawraa-lab.db');
-const db = new DatabaseSync(DB_FILE);
+const db = DatabaseSync ? new DatabaseSync(DB_FILE) : openSqlJs(DB_FILE);
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA synchronous = NORMAL;
@@ -104,13 +158,15 @@ const stmt = {
 };
 
 // معرّف ثابت لهذا الحاسوب (حتى تتعرف عليه الهواتف عند تغيّر عنوانه)
-const SERVER_ID = (() => {
+let SERVER_ID_CACHE = '';
+function serverId() {
+  if (SERVER_ID_CACHE) return SERVER_ID_CACHE;
   const r = stmt.getMeta.get('serverId');
-  if (r) return r.value;
-  const id = crypto.randomBytes(12).toString('hex');
-  stmt.setMeta.run('serverId', id);
-  return id;
-})();
+  if (r) return (SERVER_ID_CACHE = r.value);
+  SERVER_ID_CACHE = crypto.randomBytes(12).toString('hex');
+  stmt.setMeta.run('serverId', SERVER_ID_CACHE);
+  return SERVER_ID_CACHE;
+}
 
 function nextSeq() {
   const r = stmt.getMeta.get('seq');
@@ -144,6 +200,7 @@ const isRemoteIp = ip => { const m = /^100\.(\d+)\./.exec(ip); return !!m && +m[
 /** عنوان الحاسوب للاتصال من أي شبكة (Tailscale) إن وُجد */
 function remoteAddresses() {
   const out = [];
+  if (OFFLINE_ONLY) return out;
   for (const list of Object.values(os.networkInterfaces())) {
     for (const a of list || []) if ((a.family === 'IPv4' || a.family === 4) && isRemoteIp(a.address)) out.push(`http://${a.address}:${PORT}`);
   }
@@ -153,6 +210,7 @@ function remoteAddresses() {
 /** عناوين الحاسوب على الشبكة المحلية مرتبة: الأنسب للهواتف أولاً */
 function lanAddresses() {
   const found = [];
+  if (OFFLINE_ONLY) return [];
   for (const [name, list] of Object.entries(os.networkInterfaces())) {
     for (const a of list || []) {
       if (a.family !== 'IPv4' && a.family !== 4) continue;
@@ -166,7 +224,9 @@ function lanAddresses() {
 
 // تذكّر العنوان الذي تصل منه الهواتف فعلاً (ليظهر رمز QR واحد صحيح)
 let learnedAddress = '';
-try { const r = db.prepare("SELECT value FROM meta WHERE key = 'phoneAddress'").get(); learnedAddress = r ? r.value : ''; } catch { /* */ }
+function loadLearnedAddress() {
+  try { const r = db.prepare("SELECT value FROM meta WHERE key = 'phoneAddress'").get(); learnedAddress = r ? r.value : ''; } catch { /* */ }
+}
 function noteLocalAddress(req) {
   const remote = req.socket.remoteAddress || '';
   if (/^(::1|127\.|::ffff:127\.)/.test(remote)) return;
@@ -310,7 +370,7 @@ async function api(req, res, url) {
   if (!viaTunnel) noteLocalAddress(req);
 
   if (m === 'GET' && p === '/api/info') {
-    return send(res, 200, { app: 'zawraa-lab', id: SERVER_ID, version: VERSION, needsSetup: stmt.countUsers.get().n === 0, center: centerName(), addresses: lanAddresses(), remote: [...(publicUrl ? [publicUrl] : []), ...remoteAddresses()], time: Date.now() });
+    return send(res, 200, { app: 'zawraa-lab', id: serverId(), version: VERSION, offline: OFFLINE_ONLY, needsSetup: stmt.countUsers.get().n === 0, center: centerName(), addresses: lanAddresses(), remote: [...(publicUrl ? [publicUrl] : []), ...remoteAddresses()], time: Date.now() });
   }
 
   const isLoopback = !viaTunnel && /^(::1|127\.|::ffff:127\.)/.test(ip);
@@ -501,7 +561,8 @@ function dailyBackup() {
     const day = new Date().toISOString().slice(0, 10);
     const target = path.join(BACKUP_DIR, `zawraa-lab-${day}.db`);
     if (fs.existsSync(target)) return;
-    db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
+    if (db.backupTo) db.backupTo(target);
+    else db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
     console.log(`[backup] ${target}`);
     if (BACKUP_COPY_DIR) {
       try { fs.mkdirSync(BACKUP_COPY_DIR, { recursive: true }); fs.copyFileSync(target, path.join(BACKUP_COPY_DIR, path.basename(target))); }
@@ -557,7 +618,10 @@ function startMaintenance() {
 }
 
 /** تشغيل الخادم (يُستخدم من سطر الأوامر ومن برنامج سطح المكتب). يعيد Promise */
-function start() {
+async function start() {
+  if (db.ready) await db.ready;
+  loadLearnedAddress();
+  serverId();
   return new Promise((resolve, reject) => {
     if (!fs.existsSync(path.join(WEB_DIR, 'index.html'))) return reject(new Error(`Web app not found in ${WEB_DIR}`));
     server.once('error', reject);

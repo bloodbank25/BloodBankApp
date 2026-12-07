@@ -133,12 +133,12 @@ export async function deleteRecord(coll, id, summary = '') {
   audit('delete', coll, id, summary);
 }
 
-export async function setVerified(coll, rec, on) {
+export async function setVerified(coll, rec, on, verifierName) {
   requirePerm('verify');
   const u = currentUser();
   const patch = on
-    ? { verified: true, verifiedBy: u.uid, verifiedByName: u.fullName, verifiedAt: Date.now() }
+    ? { verified: true, verifiedBy: u.uid, verifiedByName: verifierName || u.fullName, verifiedAt: Date.now() }
     : { verified: false, verifiedBy: '', verifiedByName: '', verifiedAt: 0 };
   await store.update(coll, rec.id, { ...patch, ...stamp() });
-  audit(on ? 'verify' : 'unverify', coll, rec.id, rec.patientName || rec.name || '');
+  audit(on ? 'verify' : 'unverify', coll, rec.id, (rec.patientName || rec.name || '') + (on && verifierName ? ` – المُصادِق: ${verifierName}` : ''));
 }

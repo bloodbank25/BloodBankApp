@@ -1,6 +1,6 @@
 import { html, raw, icon, todayISO, addDays, fmtDate, weekday, sexLabel, ageText, fmtDateTime } from '../ui.js';
 import { STATUS, visitStatus } from '../stats.js';
-import { getTest, GROUPS, flagFor, refText, resultText, hasResult } from '../catalog.js';
+import { getTest, GROUPS, flagFor, fieldFlag, refText, resultText, hasResult } from '../catalog.js';
 import { settings } from '../core.js';
 import { printHeader, printFooter, printDoc } from '../print.js';
 
@@ -59,21 +59,23 @@ export function visitReportHTML(v) {
   const groups = GROUPS.map(g => ({ g, tests: (v.tests || []).map(getTest).filter(t => t && t.group === g.key) })).filter(x => x.tests.length);
   const rows = [];
   for (const { g, tests } of groups) {
-    rows.push(html`<tr class="p-group"><td colspan="5">${g.label}</td></tr>`);
+    rows.push(html`<tr class="p-group"><td colspan="6">${g.label}</td></tr>`);
     for (const t of tests) {
       const val = res[t.key];
       const f = flagFor(t, val, v.sex);
+      const ex = ((v.resultMeta || {})[t.key] || {}).byName || '';
       if (t.type === 'multi') {
-        rows.push(html`<tr><td colspan="5" class="p-test-name"><b>${t.name}</b> <span class="p-ar">${t.ar || ''}</span>${f ? html` <span class="p-flag">*</span>` : ''}</td></tr>`);
+        rows.push(html`<tr><td colspan="5" class="p-test-name"><b>${t.name}</b> <span class="p-ar">${t.ar || ''}</span>${f ? html` <span class="p-flag">*</span>` : ''}</td><td class="p-exam">${ex}</td></tr>`);
         const present = t.fields.filter(fl => val && val[fl.key]);
-        if (!present.length) rows.push(html`<tr class="p-sub-row"><td></td><td class="p-val">—</td><td></td><td></td><td></td></tr>`);
+        if (!present.length) rows.push(html`<tr class="p-sub-row"><td></td><td class="p-val">—</td><td></td><td></td><td></td><td></td></tr>`);
         for (const fl of present) {
           const fv = val[fl.key];
-          rows.push(html`<tr class="p-sub-row"><td>${fl.label}</td><td class="p-val">${fv}</td><td dir="ltr">${fl.unit || ''}</td><td></td><td></td></tr>`);
+          const ff = fieldFlag(fl, fv, v.sex);
+          rows.push(html`<tr class="p-sub-row"><td>${fl.label}</td><td class="p-val ${ff ? 'p-abn' : ''}">${fv}</td><td dir="ltr">${fl.unit || ''}</td><td dir="ltr">${fl.type === 'num' ? refText(fl, v.sex) : ''}</td><td>${ff === 'H' ? 'H ↑' : ff === 'L' ? 'L ↓' : ''}</td><td></td></tr>`);
         }
       } else {
         const name = t.key === 'other' ? (v.otherTestName || t.name) : t.name;
-        rows.push(html`<tr><td><b>${name}</b> <span class="p-ar">${t.ar || ''}</span></td><td class="p-val ${f ? 'p-abn' : ''}">${resultText(t, val) || '—'}</td><td dir="ltr">${t.unit || ''}</td><td dir="ltr">${refText(t, v.sex)}</td><td>${f === 'H' ? 'H ↑' : f === 'L' ? 'L ↓' : f === 'A' ? '*' : ''}</td></tr>`);
+        rows.push(html`<tr><td><b>${name}</b> <span class="p-ar">${t.ar || ''}</span></td><td class="p-val ${f ? 'p-abn' : ''}">${resultText(t, val) || '—'}</td><td dir="ltr">${t.unit || ''}</td><td dir="ltr">${refText(t, v.sex)}</td><td>${f === 'H' ? 'H ↑' : f === 'L' ? 'L ↓' : f === 'A' ? '*' : ''}</td><td class="p-exam">${ex}</td></tr>`);
       }
     }
   }
@@ -86,14 +88,14 @@ export function visitReportHTML(v) {
         <tr><th>رقم الأسرة</th><td>${v.familyNo || '—'}</td><th>الطبيب</th><td>${v.doctor || '—'}</td><th>نوع المراجع</th><td>${v.patientType === 'ipd' ? 'راقد' : 'مراجع'}</td></tr>
       </table>
       <table class="p-table p-results">
-        <thead><tr><th>Test / الفحص</th><th>Result / النتيجة</th><th>Unit</th><th>Normal range</th><th>Flag</th></tr></thead>
+        <thead><tr><th>Test / الفحص</th><th>Result / النتيجة</th><th>Unit</th><th>Normal range</th><th>Flag</th><th>الفاحص</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
       ${v.notes ? html`<div class="p-notes"><b>ملاحظات:</b> ${v.notes}</div>` : ''}
       <div class="p-legend">H: أعلى من الطبيعي — L: أقل من الطبيعي — *: نتيجة غير طبيعية / تستوجب المراجعة</div>
       ${printFooter({ signatures: [
         { label: 'الفاحص', name: v.resultsByName || v.createdByName || '' },
-        { label: v.verified ? 'صادق عليه' : 'مسؤول المختبر', name: v.verifiedByName || s.labHead || '' }
+        { label: v.verified ? 'المُصادِق' : 'مسؤول المختبر', name: v.verifiedByName || s.labHead || '' }
       ] })}
       ${v.verified ? html`<div class="p-verified">✔ نتيجة مُصادق عليها بتاريخ ${fmtDateTime(v.verifiedAt)}</div>` : ''}
     </div>`;

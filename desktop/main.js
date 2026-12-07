@@ -13,6 +13,19 @@ const RES = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
 const ICON = path.join(__dirname, 'build', 'icon.png');
 const startHidden = process.argv.includes('--hidden');
 
+// النسخة المحمولة «دون اتصال» (تعمل من الفلاش على هذا الحاسوب فقط):
+// البيانات بجانب البرنامج نفسه (مثلاً E:\ZawraaLab\data) ولا هواتف ولا شبكة
+const OFFLINE = (() => { try { return !!require('./package.json').zlabOffline; } catch (e) { return false; } })();
+const APP_DIR = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(process.execPath);
+if (OFFLINE) {
+  process.env.ZLAB_OFFLINE = '1';
+  process.env.DATA_DIR = process.env.DATA_DIR || path.join(APP_DIR, 'data');
+  process.env.PORT = process.env.PORT || '8090';
+  // ملف تعريف المتصفح الداخلي (نسخة مؤقتة فقط) في مسار إنكليزي ثابت؛ بيانات المختبر نفسها تبقى على الفلاش
+  const profileRoot = process.env.ProgramData && /^[\x20-\x7e]+$/.test(process.env.ProgramData) ? process.env.ProgramData : app.getPath('appData');
+  app.setPath('userData', path.join(profileRoot, 'ZawraaLab-Offline-Profile'));
+}
+
 // مكان حفظ البيانات: المستندات\ZawraaLab-Data (واضح وسهل النسخ الاحتياطي)
 process.env.WEB_DIR = path.join(RES, 'web');
 process.env.DATA_DIR = process.env.DATA_DIR || path.join(app.getPath('documents'), 'ZawraaLab-Data');
@@ -34,16 +47,19 @@ if (!app.requestSingleInstanceLock()) {
 
 async function boot() {
   Menu.setApplicationMenu(null);
-  app.setAppUserModelId('iq.nineveh.zawraa.lab.desktop');
-  firstRunAutostart();
+  app.setAppUserModelId(OFFLINE ? 'iq.nineveh.zawraa.lab.offline' : 'iq.nineveh.zawraa.lab.desktop');
+  if (OFFLINE) await offerDataCopy();
+  else firstRunAutostart();
 
   let srv;
+  // محرك قاعدة بيانات بديل للأنظمة القديمة (Windows 7): يُمرَّر للخادم لأنه خارج حزمة البرنامج
+  try { global.__zlabSqlJs = require('sql.js'); } catch (e) { /* غير مطلوب في الأنظمة الحديثة */ }
   try {
     srv = require(path.join(RES, 'server', 'server.js'));
     serverInfo = await srv.start();
   } catch (e) {
-    if (e.code !== 'EADDRINUSE') {
-      dialog.showErrorBox(APP_NAME, `تعذر تشغيل خادم المختبر:\n${e.message || e}`);
+    if (e.code !== 'EADDRINUSE' || OFFLINE) {
+      dialog.showErrorBox(APP_NAME, e.code === 'EADDRINUSE' ? 'البرنامج يعمل مسبقاً على هذا الحاسوب.' : `تعذر تشغيل البرنامج:\n${e.message || e}`);
       app.exit(1);
       return;
     }
@@ -51,6 +67,13 @@ async function boot() {
     serverInfo = { addresses: srv && srv.lanAddresses ? srv.lanAddresses() : [], external: true };
   }
   app.on('before-quit', () => { quitting = true; stopTunnel(); try { srv && srv.close(); } catch (e) { /* */ } });
+  if (OFFLINE) {
+    // دون اتصال: نافذة واحدة فقط، وإغلاقها يُنهي البرنامج
+    quitting = true;
+    createWindow(true);
+    win.on('closed', () => app.quit());
+    return;
+  }
   if (srv && srv.setTunnelController) setupTunnel(srv);
 
   // منع دخول الحاسوب في وضع السكون أثناء عمل البرنامج (حتى لا تنقطع الهواتف)
@@ -144,7 +167,7 @@ function firstRunAutostart() {
   } catch (e) { /* */ }
 }
 
-app.on('window-all-closed', e => e.preventDefault && e.preventDefault()); // يبقى في شريط المهام
+app.on('window-all-closed', e => { if (OFFLINE) app.quit(); else if (e.preventDefault) e.preventDefault(); }); // يبقى في شريط المهام
 
 // =====================================================================
 //  الاتصال من أي شبكة (بدون VPN) – نفق ngrok آمن (HTTPS)
@@ -212,4 +235,29 @@ function setupTunnel(srv) {
     }
   });
   startTunnel(srv);
+}
+
+// =====================================================================
+//  النسخة المحمولة: نقل البيانات من البرنامج المثبّت (عند أول تشغيل)
+// =====================================================================
+async function offerDataCopy() {
+  try {
+    const target = path.join(process.env.DATA_DIR, 'zawraa-lab.db');
+    if (fs.existsSync(target)) return;
+    const source = path.join(app.getPath('documents'), 'ZawraaLab-Data', 'zawraa-lab.db');
+    if (!fs.existsSync(source)) return;
+    const r = await dialog.showMessageBox({
+      type: 'question', buttons: ['نعم، انسخ البيانات', 'لا، ابدأ بنظام فارغ'], defaultId: 0, cancelId: 1, title: APP_NAME,
+      message: 'وُجدت بيانات البرنامج المثبّت على هذا الحاسوب',
+      detail: 'هل تريد نسخ جميع البيانات (المراجعون، النتائج، السجلات، الحسابات) إلى هذه النسخة على الفلاش؟\n\nمهم: أغلق البرنامج المثبّت أولاً (زر أيمن على أيقونته بجانب الساعة ← إنهاء البرنامج) ثم اضغط «نعم».'
+    });
+    if (r.response !== 0) return;
+    fs.mkdirSync(process.env.DATA_DIR, { recursive: true });
+    for (const ext of ['', '-wal', '-shm']) {
+      if (fs.existsSync(source + ext)) fs.copyFileSync(source + ext, target + ext);
+    }
+    await dialog.showMessageBox({ type: 'info', title: APP_NAME, message: 'تم نسخ البيانات بنجاح', detail: 'البيانات الآن محفوظة على الفلاش في المجلد: ' + process.env.DATA_DIR });
+  } catch (e) {
+    dialog.showErrorBox(APP_NAME, 'تعذر نسخ البيانات: ' + (e.message || e));
+  }
 }

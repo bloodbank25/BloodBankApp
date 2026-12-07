@@ -18,7 +18,7 @@ const fieldVal = (v, k, fk) => {
   const t = getTest(k);
   const r = (v.results || {})[k] || {};
   const f = t && t.fields.find(x => x.key === fk);
-  return { text: r[fk] || '…', abn: !!(f && fieldIsAbnormal(f, r[fk])) };
+  return { text: r[fk] || '…', abn: !!(f && fieldIsAbnormal(f, r[fk], v.sex)) };
 };
 const col = (h, fn, group) => ({ h, fn, group });
 const tcol = (h, k, group) => col(h, v => val(v, k), group);

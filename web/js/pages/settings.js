@@ -13,7 +13,8 @@ export default {
   async render(el, { params, navigate }) {
     const tab = params.get('tab') || 'org';
     const s = settings();
-    const onLabPC = store.mode === 'server' && /^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(store.serverUrl);
+    const info = store.mode === 'server' ? await store.serverInfo() : null;
+    const onLabPC = store.mode === 'server' && /^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(store.serverUrl) && !(info && info.offline);
     const TABS = [['org', 'بيانات المؤسسة'], ['catalog', 'دليل الفحوصات ورموز الإحصاء'], ...(onLabPC ? [['remote', 'الاتصال من أي شبكة']] : []), ['backup', 'النسخ الاحتياطي'], ['about', 'حول النظام']];
     el.innerHTML = String(html`<div class="tabs tabs-page">${TABS.map(([k, l]) => html`<button data-tab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`)}</div><div id="tb"></div>`);
     el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => navigate(`settings?tab=${b.dataset.tab}`));
@@ -29,13 +30,18 @@ export default {
         <div class="card"><div class="card-head"><h3>التواقيع في التقارير</h3></div><div class="grid grid-3">
           ${F('labHead', 'مسؤول المختبر')}${F('manager', 'مدير المؤسسة الصحية')}${F('organizer', 'منظم الاستمارة الإحصائية')}${F('organizerTitle', 'العنوان الوظيفي لمنظم الاستمارة')}
         </div></div>
-        <div class="card"><div class="card-head"><h3>قائمة الأطباء</h3></div>
-          <label class="field"><span>اسم طبيب في كل سطر (تظهر كاقتراحات عند تسجيل المراجع)</span><textarea name="doctors" rows="6">${(s.doctors || []).join('\n')}</textarea></label></div>
+        <div class="grid grid-2">
+          <div class="card"><div class="card-head"><h3>قائمة الأطباء</h3></div>
+            <label class="field"><span>اسم طبيب في كل سطر (تظهر كاقتراحات عند تسجيل المراجع)</span><textarea name="doctors" rows="6">${(s.doctors || []).join('\n')}</textarea></label></div>
+          <div class="card"><div class="card-head"><h3>أسماء الفاحصين</h3></div>
+            <label class="field"><span>اسم فاحص في كل سطر (تظهر كاقتراحات في خانة «الفاحص» لكل فحص وعند المصادقة)</span><textarea name="examiners" rows="6">${(s.examiners || []).join('\n')}</textarea></label></div>
+        </div>
         <div class="form-actions"><button class="btn btn-primary" type="submit">${icon('check')} حفظ الإعدادات</button></div></form>`);
       tb.querySelector('#org').addEventListener('submit', async e => {
         e.preventDefault();
         const v = formValues(e.target);
         v.doctors = v.doctors.split('\n').map(x => x.trim()).filter(Boolean);
+        v.examiners = v.examiners.split('\n').map(x => x.trim()).filter(Boolean);
         try { await saveSettings(v); toast('تم حفظ الإعدادات', 'success'); } catch (ex) { toast(ex.message, 'error'); }
       });
     }
@@ -139,6 +145,7 @@ export default {
         <div class="card"><div class="card-head"><h3>${icon('upload')} استعادة نسخة احتياطية</h3></div>
           ${store.mode === 'server' ? html`<p class="muted">البيانات محفوظة في قاعدة بيانات على حاسوب المختبر، ويحفظ نسخة احتياطية تلقائية <b>كل يوم</b> (آخر 60 يوماً) في مجلد <b dir="ltr">backups</b> داخل مجلد البيانات:
               <br>• برنامج سطح المكتب: <b dir="ltr">Documents\ZawraaLab-Data</b> (أو من أيقونة البرنامج بجانب الساعة ← «فتح مجلد البيانات»)
+              <br>• النسخة المحمولة (الفلاش): المجلد <b dir="ltr">data</b> بجانب البرنامج على الفلاش
               <br>• التشغيل عبر START.bat: <b dir="ltr">server\data</b></p>
             <p class="muted">للاستعادة: أغلق البرنامج، وانسخ ملف النسخة المطلوبة باسم <b dir="ltr">zawraa-lab.db</b> داخل مجلد البيانات، ثم شغّله مجدداً.</p>
             <p class="muted">يُنصح بنسخ مجلد <b dir="ltr">backups</b> أسبوعياً إلى قرص خارجي (فلاش).</p>`

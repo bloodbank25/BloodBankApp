@@ -25,7 +25,7 @@ export const FIREBASE_CONFIG = null;
 // النطاق الداخلي لأسماء المستخدمين (لا يُرسل إليه أي بريد – يُستخدم فقط لتسجيل الدخول)
 export const USERNAME_DOMAIN = 'zawraa-lab.app';
 
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.4.0';
 
 // القيم الافتراضية للإعدادات (يمكن تعديلها من صفحة الإعدادات داخل النظام)
 export const DEFAULT_SETTINGS = {
@@ -41,5 +41,6 @@ export const DEFAULT_SETTINGS = {
   organizer: '',        // منظم الاستمارة الإحصائية
   organizerTitle: 'مساعد مختبر',
   doctors: [],          // قائمة الأطباء (للاختيار السريع)
+  examiners: [],        // أسماء الفاحصين (للاختيار السريع)
   catalog: {}           // تعديلات دليل الفحوصات (رموز الإحصاء والقيم الطبيعية)
 };

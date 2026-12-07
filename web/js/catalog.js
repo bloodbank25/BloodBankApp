@@ -97,6 +97,23 @@ export const TESTS = [
   { key: 'hba1c', name: 'HbA1c',        ar: 'السكر التراكمي',       group: 'chem', stat: '031', type: 'num', unit: '%',     ref: { all: [4, 5.6] } },
 
   // ===== أمراض الدم =====
+  { key: 'cbc', name: 'CBC', ar: 'صورة الدم الكاملة', group: 'hema', stat: '125', type: 'multi', fields: [
+      { key: 'wbc',  label: 'WBC',          type: 'num', unit: '×10³/µL', ref: { all: [4, 11] } },
+      { key: 'rbc',  label: 'RBC',          type: 'num', unit: '×10⁶/µL', ref: { M: [4.5, 5.9], F: [4.0, 5.2] } },
+      { key: 'hb',   label: 'Hb',           type: 'num', unit: 'g/dL',    ref: { M: [13, 17], F: [12, 15.5] } },
+      { key: 'hct',  label: 'HCT (PCV)',    type: 'num', unit: '%',       ref: { M: [40, 52], F: [36, 46] } },
+      { key: 'mcv',  label: 'MCV',          type: 'num', unit: 'fL',      ref: { all: [80, 100] } },
+      { key: 'mch',  label: 'MCH',          type: 'num', unit: 'pg',      ref: { all: [27, 33] } },
+      { key: 'mchc', label: 'MCHC',         type: 'num', unit: 'g/dL',    ref: { all: [32, 36] } },
+      { key: 'rdw',  label: 'RDW-CV',       type: 'num', unit: '%',       ref: { all: [11.5, 14.5] } },
+      { key: 'plt',  label: 'PLT',          type: 'num', unit: '×10³/µL', ref: { all: [150, 450] } },
+      { key: 'mpv',  label: 'MPV',          type: 'num', unit: 'fL',      ref: { all: [7.5, 11.5] } },
+      { key: 'neu',  label: 'Neutrophils',  type: 'num', unit: '%',       ref: { all: [40, 75] } },
+      { key: 'lym',  label: 'Lymphocytes',  type: 'num', unit: '%',       ref: { all: [20, 45] } },
+      { key: 'mon',  label: 'Monocytes',    type: 'num', unit: '%',       ref: { all: [2, 10] } },
+      { key: 'eos',  label: 'Eosinophils',  type: 'num', unit: '%',       ref: { all: [1, 6] } },
+      { key: 'bas',  label: 'Basophils',    type: 'num', unit: '%',       ref: { all: [0, 1] } }
+  ]},
   { key: 'hb',    name: 'Hb',           ar: 'خضاب الدم',            group: 'hema', stat: '11',  type: 'num', unit: 'g/dL',    ref: { M: [13, 17], F: [12, 15.5] } },
   { key: 'pcv',   name: 'PCV',          ar: 'مكداس الدم',           group: 'hema', stat: '12',  type: 'num', unit: '%',       ref: { M: [40, 52], F: [36, 46] } },
   { key: 'wbc',   name: 'WBC',          ar: 'كريات الدم البيض',     group: 'hema', stat: '13',  type: 'num', unit: '×10³/µL', ref: { all: [4, 11] } },
@@ -197,7 +214,8 @@ export const PACKAGES = [
   { label: 'فصيلة الدم', tests: ['bg'] },
   { label: 'فحص الحمل', tests: ['pt'] },
   { label: 'GSE', tests: ['gse'] },
-  { label: 'متابعة حامل', tests: ['hb', 'bg', 'gue', 'bsug'] }
+  { label: 'متابعة حامل', tests: ['hb', 'bg', 'gue', 'bsug'] },
+  { label: 'CBC', tests: ['cbc'] }
 ];
 
 // ---------- الدمج مع تعديلات الإعدادات ----------
@@ -277,15 +295,28 @@ export function flagFor(test, value, sex) {
   }
   if (test.type === 'multi') {
     for (const f of test.fields) {
-      if (fieldIsAbnormal(f, value[f.key])) return 'A';
+      if (fieldIsAbnormal(f, value[f.key], sex)) return 'A';
     }
     return '';
   }
   return '';
 }
 
-export function fieldIsAbnormal(f, v) {
+/** علامة حقل رقمي داخل فحص مركّب (مثل CBC): 'H' | 'L' | '' */
+export function fieldFlag(f, v, sex) {
+  if (f.type !== 'num' || v === '' || v == null) return '';
+  const n = parseFloat(String(v).replace(',', '.'));
+  if (isNaN(n)) return '';
+  const r = refFor(f, sex);
+  if (!r) return '';
+  if (r[0] != null && n < r[0]) return 'L';
+  if (r[1] != null && n > r[1]) return 'H';
+  return '';
+}
+
+export function fieldIsAbnormal(f, v, sex) {
   if (!v) return false;
+  if (f.type === 'num') return !!fieldFlag(f, v, sex);
   if (f.titer) return titerValue(v) >= 160;
   if (f.normalSet) return !f.normalSet.includes(v);
   return false;

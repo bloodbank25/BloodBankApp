@@ -1,6 +1,6 @@
-import { html, raw, icon, esc, toast, todayISO, addDays, sexLabel, ageText, fmtDate, fmtDateTime, confirmDialog, selectOptions, $$, isValidIraqiMobile } from '../ui.js';
+import { html, raw, icon, esc, toast, todayISO, addDays, sexLabel, ageText, fmtDate, fmtDateTime, confirmDialog, selectOptions, $$, isValidIraqiMobile, openModal } from '../ui.js';
 import { store, can, settings, createRecord, updateRecord, deleteRecord, setVerified, currentUser } from '../core.js';
-import { GROUPS, PACKAGES, activeTests, getTest, flagFor, refText, hasResult } from '../catalog.js';
+import { GROUPS, PACKAGES, activeTests, getTest, flagFor, fieldFlag, refText, hasResult } from '../catalog.js';
 import { visitStatus } from '../stats.js';
 import { statusBadge, flagBadge, printVisit, sampleNo } from './common.js';
 
@@ -57,7 +57,7 @@ function renderForm(el, { navigate, params }, v) {
           </div></div>
         <label class="field"><span>رقم الأسرة / الملف</span><input name="familyNo" value="${d.familyNo || ''}" inputmode="numeric"></label>
         <label class="field"><span>رقم الهاتف</span><input name="phone" value="${d.phone || ''}" inputmode="tel" dir="ltr" placeholder="07xxxxxxxxx"></label>
-        <label class="field"><span>اسم الطبيب</span><input name="doctor" value="${d.doctor || ''}" list="dl-doctors" placeholder="د. …"></label>
+        <label class="field"><span>اسم الطبيب <i class="req">*</i></span><input name="doctor" value="${d.doctor || ''}" list="dl-doctors" placeholder="د. …" required></label>
         <div class="field"><span>نوع المراجع</span>
           <div class="seg seg-fill">
             <label><input type="radio" name="patientType" value="opd" ${raw(d.patientType !== 'ipd' ? 'checked' : '')}><span>مراجع</span></label>
@@ -179,6 +179,7 @@ function renderForm(el, { navigate, params }, v) {
     if (!data.patientName) problems.push('اسم المراجع');
     if (data.age === '') problems.push('العمر');
     if (!data.sex) problems.push('الجنس');
+    if (!data.doctor) problems.push('اسم الطبيب');
     if (!data.tests.length) problems.push('فحص واحد على الأقل');
     if (problems.length) { err.textContent = 'يرجى إكمال: ' + problems.join('، '); return; }
     if (!isValidIraqiMobile(data.phone)) { err.textContent = 'رقم الهاتف يجب أن يكون 11 رقماً ويبدأ بـ 07'; return; }
@@ -241,9 +242,15 @@ function testRow(t, val, sex, disabled, v) {
         ${t.normal && !disabled ? html`<button type="button" class="btn btn-ghost btn-sm" data-normal="${t.key}">${icon('sparkle')} تعبئة القيم الطبيعية</button>` : ''}
       </div>
       <div class="res-fields">
-        ${t.fields.map(fl => html`<label class="field field-sm"><span>${fl.label}${fl.unit ? html` <small class="muted">${fl.unit}</small>` : ''}</span>
-          ${inputFor(`r.${t.key}.${fl.key}`, { options: fl.options, free: fl.free, value: val ? val[fl.key] : '', disabled })}</label>`)}
+        ${t.fields.map(fl => {
+          const fv = val ? val[fl.key] : '';
+          const ff = fieldFlag(fl, fv, sex);
+          return html`<label class="field field-sm ${ff ? 'fld-' + ff.toLowerCase() : ''}" data-field="${fl.key}"><span>${fl.label}${fl.unit ? html` <small class="muted" dir="ltr">${fl.unit}</small>` : ''}</span>
+          ${inputFor(`r.${t.key}.${fl.key}`, { options: fl.options, free: fl.free, value: fv, disabled, type: fl.type === 'num' ? 'number' : 'text' })}
+          ${fl.type === 'num' && refText(fl, sex) ? html`<small class="muted fld-ref" dir="ltr">${refText(fl, sex)}</small>` : ''}</label>`;
+        })}
       </div>
+      ${examinerField(t, v, disabled)}
     </div>`;
   }
   const name = t.key === 'other' ? (v.otherTestName || t.name) : t.name;
@@ -258,7 +265,16 @@ function testRow(t, val, sex, disabled, v) {
       </div>
       <div class="res-ref">${refText(t, sex) ? html`<span class="muted">الطبيعي:</span> <span dir="ltr">${refText(t, sex)}</span>` : ''}</div>
       <div class="flag-slot">${flagBadge(f)}</div>
+      ${examinerField(t, v, disabled)}
     </div>`;
+}
+
+/** حقل «اسم الفاحص» لكل فحص */
+function examinerField(t, v, disabled) {
+  const meta = (v.resultMeta || {})[t.key];
+  const val = meta ? meta.byName : '';
+  return html`<label class="res-exam"><span>${icon('user')} الفاحص <i class="req">*</i></span>
+    <input name="ex.${t.key}" list="dl-examiners" value="${val || ''}" placeholder="اسم الفاحص" ${raw(disabled ? 'disabled' : '')}></label>`;
 }
 
 function collectResults(form, v) {
@@ -325,6 +341,7 @@ function renderResults(el, { navigate }, initial) {
       ${!can('write') ? html`<div class="banner">${icon('eye')} وضع الاطلاع فقط.</div>` : ''}
 
       <form id="rf" class="stack" novalidate autocomplete="off">
+        <datalist id="dl-examiners">${examinerNames(v).map(n => html`<option value="${n}">`)}</datalist>
         ${byGroup.map(({ g, list }) => html`
           <div class="card">
             <div class="card-head"><h3>${g.label}</h3></div>
@@ -367,6 +384,14 @@ function renderResults(el, { navigate }, initial) {
       const val = collectResults(form, { tests: [t.key], results: v.results })[t.key];
       row.querySelector('.flag-slot').innerHTML = String(flagBadge(flagFor(t, val, v.sex)));
       row.classList.toggle('abn', !!flagFor(t, val, v.sex));
+      if (t.type === 'multi') for (const fl of t.fields) {
+        const lab = row.querySelector(`[data-field="${fl.key}"]`);
+        const ff = fieldFlag(fl, val ? val[fl.key] : '', v.sex);
+        if (lab) { lab.classList.toggle('fld-h', ff === 'H'); lab.classList.toggle('fld-l', ff === 'L'); }
+      }
+      // اسم الفاحص: يُقترح اسم المستخدم الحالي عند إدخال نتيجة
+      const ex = form.elements['ex.' + t.key];
+      if (ex && !ex.value && hasResult(val) && !target.name.startsWith('ex.')) ex.value = currentUser().fullName;
     };
     form.addEventListener('input', e => { dirty = true; el.querySelector('#save-state').textContent = 'تغييرات غير محفوظة'; updateFlags(e.target); });
     form.addEventListener('change', e => updateFlags(e.target));
@@ -390,17 +415,41 @@ function renderResults(el, { navigate }, initial) {
       const results = collectResults(form, v);
       const u = currentUser();
       const filled = Object.values(results).filter(hasResult).length;
+
+      // اسم الفاحص إلزامي لكل فحص له نتيجة
+      const now = Date.now();
+      const prevMeta = v.resultMeta || {};
+      const resultMeta = {};
+      const missingEx = [];
+      $$('.res-exam', form).forEach(l => l.classList.remove('invalid'));
+      for (const k of v.tests || []) {
+        if (!hasResult(results[k])) continue;
+        const exEl = form.elements['ex.' + k];
+        const name = exEl ? exEl.value.trim().replace(/\s+/g, ' ') : '';
+        if (!name) { missingEx.push((getTest(k) || {}).name || k); if (exEl) exEl.closest('.res-exam').classList.add('invalid'); continue; }
+        const prev = prevMeta[k] || {};
+        const changed = prev.byName !== name || JSON.stringify((v.results || {})[k]) !== JSON.stringify(results[k]);
+        resultMeta[k] = { byName: name, by: name === u.fullName ? u.uid : (prev.byName === name ? prev.by || '' : ''), at: changed ? now : (prev.at || now), enteredBy: changed ? u.fullName : (prev.enteredBy || u.fullName) };
+      }
+      if (missingEx.length) { toast('اكتب اسم الفاحص للفحوصات: ' + missingEx.join('، '), 'error', 6000); return; }
+
       if (verifyFlag === '1' && filled < (v.tests || []).length) {
         if (!(await confirmDialog('بعض الفحوصات بلا نتائج. هل تريد المصادقة رغم ذلك؟', { okLabel: 'مصادقة' }))) return;
       }
+      let verifierName = '';
+      if (verifyFlag === '1') {
+        verifierName = await askVerifier(v);
+        if (!verifierName) return;
+      }
       const btns = $$('button[type=submit]', form); btns.forEach(b => (b.disabled = true));
       try {
-        const patch = { results, resultsBy: u.uid, resultsByName: u.fullName, resultsAt: Date.now() };
-        await updateRecord('visits', v.id, patch, { action: 'results', summary: v.patientName, current: v });
+        const examiners = [...new Set(Object.values(resultMeta).map(m => m.byName))];
+        const patch = { results, resultMeta, resultsBy: u.uid, resultsByName: examiners.join('، ') || u.fullName, resultsAt: now };
+        await updateRecord('visits', v.id, patch, { action: 'results', summary: `${v.patientName} – الفاحص: ${patch.resultsByName}`, current: v });
         v = { ...v, ...patch };
         if (verifyFlag === '1') {
-          await setVerified('visits', v, true);
-          v = { ...v, verified: true, verifiedByName: u.fullName, verifiedAt: Date.now() };
+          await setVerified('visits', v, true, verifierName);
+          v = { ...v, verified: true, verifiedByName: verifierName, verifiedAt: Date.now() };
         }
         dirty = false;
         toast(verifyFlag === '1' ? 'تم حفظ النتائج والمصادقة عليها' : 'تم حفظ النتائج', 'success');
@@ -413,4 +462,36 @@ function renderResults(el, { navigate }, initial) {
   const onLeave = e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } };
   window.addEventListener('beforeunload', onLeave);
   return () => window.removeEventListener('beforeunload', onLeave);
+}
+
+/** أسماء الفاحصين المقترحة: المستخدم الحالي + القائمة في الإعدادات + من سجّل سابقاً */
+function examinerNames(v) {
+  const names = new Set();
+  const u = currentUser();
+  if (u) names.add(u.fullName);
+  (settings().examiners || []).forEach(n => n && names.add(n));
+  Object.values(v.resultMeta || {}).forEach(m => m && m.byName && names.add(m.byName));
+  return [...names];
+}
+
+/** طلب اسم المُصادِق (إلزامي) */
+async function askVerifier(v) {
+  const u = currentUser();
+  const s = settings();
+  const names = [...new Set([u.fullName, s.labHead, ...(s.examiners || [])].filter(Boolean))];
+  return openModal({
+    title: 'المصادقة على النتائج',
+    body: String(html`<form novalidate>
+      <p class="muted">سيظهر اسم المُصادِق في تقرير النتيجة المطبوع.</p>
+      <label class="field"><span>اسم المُصادِق <i class="req">*</i></span>
+        <input name="verifier" list="dl-verifiers" value="${u.fullName}"></label>
+      <datalist id="dl-verifiers">${names.map(n => html`<option value="${n}">`)}</datalist>
+      <div class="form-error" role="alert"></div></form>`),
+    actions: [{ label: 'إلغاء', value: null }, { label: 'مصادقة', value: 'ok', cls: 'btn-success' }],
+    onAction: (val, m) => {
+      const name = m.querySelector('input[name=verifier]').value.trim().replace(/\s+/g, ' ');
+      if (!name) { m.querySelector('.form-error').textContent = 'اكتب اسم المُصادِق'; return false; }
+      return name;
+    }
+  });
 }

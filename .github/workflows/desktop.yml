@@ -50,8 +50,12 @@ jobs:
           rm -rf dist node_modules/@ngrok
           node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));delete p.dependencies['@ngrok/ngrok'];fs.writeFileSync('package.json',JSON.stringify(p,null,2))"
           npx electron-builder --win --x64 --publish never -c.win.artifactName='ZawraaLab-Setup-Lite.${ext}'
-          mv full/ZawraaLab-Setup.exe dist/
-          ls -la dist/*.exe
+          mkdir -p lite && mv dist/ZawraaLab-Setup-Lite.exe lite/
+          # النسخة المحمولة «دون اتصال» للتشغيل من الفلاش (مجلد مضغوط، دون تثبيت)
+          rm -rf dist
+          npx electron-builder --win zip --x64 --publish never -c.win.artifactName='ZawraaLab-Offline-Portable.${ext}' -c.extraMetadata.zlabOffline=true
+          mv full/ZawraaLab-Setup.exe lite/ZawraaLab-Setup-Lite.exe dist/
+          ls -la dist/*.exe dist/*.zip
 
       - uses: actions/upload-artifact@v4
         with:
@@ -59,6 +63,7 @@ jobs:
           path: |
             desktop/dist/ZawraaLab-Setup.exe
             desktop/dist/ZawraaLab-Setup-Lite.exe
+            desktop/dist/ZawraaLab-Offline-Portable.zip
 
       - name: Publish download (Releases)
         uses: softprops/action-gh-release@v2
@@ -75,6 +80,61 @@ jobs:
             ستظهر أيقونة **مختبر الزوراء** على سطح المكتب. عند أول تشغيل اختر **Allow** في رسالة جدار الحماية لكي تتصل الهواتف.
 
             **ZawraaLab-Setup-Lite.exe**: نفس البرنامج دون مكوّن «الاتصال من أي شبكة» – استخدمه إذا حذف برنامج الحماية الملف الكامل.
+
+            **ZawraaLab-Offline-Portable.zip**: نسخة محمولة دون اتصال تعمل من الفلاش على الحاسوب فقط (دون تثبيت ودون هواتف). فك الضغط على الفلاش وشغّل ZawraaLab.exe – البيانات تُحفظ في المجلد data بجانبه.
           files: |
             desktop/dist/ZawraaLab-Setup.exe
             desktop/dist/ZawraaLab-Setup-Lite.exe
+            desktop/dist/ZawraaLab-Offline-Portable.zip
+
+  # ===================================================================
+  #  نسخ Windows 7 (Electron 22 – آخر إصدار يدعم Windows 7، معمارية 32-بت
+  #  تعمل على Windows 7 بنوعيه 32 و64-بت). قاعدة البيانات عبر sql.js.
+  # ===================================================================
+  win7:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Switch to Electron 22 (Windows 7) without the ngrok component
+        run: |
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));delete p.dependencies['@ngrok/ngrok'];p.devDependencies.electron='22.3.27';fs.writeFileSync('package.json',JSON.stringify(p,null,2))"
+          rm -f package-lock.json
+          npm install --no-audit --no-fund
+
+      - name: Build Windows 7 installer and offline portable version
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npx electron-builder --win nsis --ia32 --publish never -c.win.artifactName='ZawraaLab-Setup-Win7.${ext}'
+          mkdir -p out && mv dist/ZawraaLab-Setup-Win7.exe out/
+          rm -rf dist
+          npx electron-builder --win zip --ia32 --publish never -c.win.artifactName='ZawraaLab-Offline-Portable-Win7.${ext}' -c.extraMetadata.zlabOffline=true
+          mv dist/ZawraaLab-Offline-Portable-Win7.zip out/
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zawraa-lab-windows7
+          path: desktop/out/*
+
+      - name: Add Windows 7 files to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ github.ref != 'refs/heads/main' }}
+          make_latest: false
+          files: |
+            desktop/out/ZawraaLab-Setup-Win7.exe
+            desktop/out/ZawraaLab-Offline-Portable-Win7.zip

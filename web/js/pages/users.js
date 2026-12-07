@@ -19,8 +19,8 @@ export default {
     const appUrl = location.origin + location.pathname;
     let users = [];
     let serverAddrs = [];
-    let primary = '', remoteAddrs = [];
-    if (store.mode === 'server') { const info = await store.serverInfo(); serverAddrs = (info && info.addresses) || []; remoteAddrs = (info && info.remote) || []; primary = serverAddrs[0] || ''; }
+    let primary = '', remoteAddrs = [], offline = false;
+    if (store.mode === 'server') { const info = await store.serverInfo(); serverAddrs = (info && info.addresses) || []; remoteAddrs = (info && info.remote) || []; primary = serverAddrs[0] || ''; offline = !!(info && info.offline); }
     const remoteHttps = remoteAddrs.find(a => a.startsWith('https:')) || '';
 
     const load = async () => { users = (await store.listUsers()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)); draw(); };
@@ -32,7 +32,8 @@ export default {
           <div class="muted">${users.length} حساب — ${users.filter(u => u.active).length} مفعّل</div>
           <div class="page-actions"><button class="btn btn-primary" id="add">${icon('plus')} إضافة مستخدم</button></div>
         </div>
-        ${store.mode === 'server' ? html`<div class="banner ok connect-banner">${icon('device')} <div class="connect-text"><b>ربط هواتف الموظفين بهذا الحاسوب</b><br>
+        ${offline ? html`<div class="banner">${icon('device')} <div><b>النسخة المحمولة – دون اتصال:</b> النظام يعمل على هذا الحاسوب فقط، والبيانات محفوظة على الفلاش بجانب البرنامج. يدخل كل موظف بحسابه من هذا الحاسوب.</div></div>`
+          : store.mode === 'server' ? html`<div class="banner ok connect-banner">${icon('device')} <div class="connect-text"><b>ربط هواتف الموظفين بهذا الحاسوب</b><br>
             <b>Android:</b> يفتح تطبيق «مختبر الزوراء» ويضغط «البحث تلقائياً» أو يكتب العنوان:
             ${primary ? html` <b dir="ltr" class="url">${primary.replace(/^http:\/\//, '')}</b>` : html` <b dir="ltr">${store.serverUrl}</b>`}<br>
             <b>iPhone:</b> يفتح <b>الكاميرا</b> ويوجّهها إلى الرمز ← يضغط الرابط الظاهر فيفتح في Safari ← زر المشاركة ← «إضافة إلى الشاشة الرئيسية».<br>
@@ -41,7 +42,7 @@ export default {
             ${primary ? html`<div class="qr-list"><figure class="qr-box">${raw(qrSvg(primary))}<figcaption dir="ltr">${primary.replace(/^http:\/\//, '')}</figcaption></figure></div>` : ''}</div>`
           : store.mode === 'local' ? html`<div class="banner warn">${icon('device')} <div><b>الوضع المحلي:</b> الحسابات تعمل على هذا الجهاز فقط. لكي يدخل العاملون من هواتفهم شغّل «خادم المختبر» على حاسوب المختبر (راجع README).</div></div>`
           : html`<div class="banner ok">${icon('cloud')} <div>يدخل العاملون من هواتفهم عبر الرابط: <b dir="ltr" class="url">${appUrl}</b> <button class="btn btn-ghost btn-sm" id="copy">نسخ الرابط</button><br><span class="muted">نصيحة: من متصفح الهاتف اختر «إضافة إلى الشاشة الرئيسية» ليعمل كتطبيق.</span></div></div>`}
-        ${store.mode === 'server' ? html`<div class="card"><div class="card-head"><h3>${icon('cloud')} الاتصال من أي شبكة (خارج المركز وبيانات الهاتف)</h3>
+        ${store.mode === 'server' && !offline ? html`<div class="card"><div class="card-head"><h3>${icon('cloud')} الاتصال من أي شبكة (خارج المركز وبيانات الهاتف)</h3>
             ${remoteHttps ? html`<span class="badge st-done">يعمل</span>` : html`<span class="badge st-pending">غير مفعّل</span>`}</div>
           ${remoteHttps ? html`<p>الهواتف تتصل بهذا الحاسوب من أي شبكة على العنوان: <b dir="ltr" class="url">${remoteHttps.replace(/^https:\/\//, '')}</b></p>
               <p class="muted">يحفظه تطبيق الهاتف تلقائياً عند فتحه مرة واحدة على شبكة المركز، ثم يتحول إليه خارج المركز ويعود إلى شبكة المركز عند الدخول إليها.</p>`
