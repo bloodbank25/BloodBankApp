@@ -266,7 +266,7 @@ function s10(){const s=scene('s10',S.s10,S.s11,'background:#06222c');
  const O=[['تقرير المراجع','#0b6e8a'],['السجل المطبوع','#f3ecdc'],['التقرير اليومي','#f2b441'],['الاستمارة الشهرية','#7fe0c9'],['البحث الفوري','#fff']];
  const ln=svg(d,1920,1080,O.map((_,i)=>{const x=1730-i*385;return`<path d="M960 244C960 480 ${x} 400 ${x} 668" fill="none" stroke="#7fe0c9" stroke-width="7" pathLength="1" stroke-dasharray="1"/>`}).join(''),'left:0;top:0');tl.fromTo(ln.querySelectorAll('path'),{strokeDashoffset:1},{strokeDashoffset:0,duration:.7,ease:'power3.inOut',stagger:.05},ev.many-.6);
  O.forEach(([n,c],i)=>{const x=1730-i*385;const q=el(d,'abs',`left:${x-170}px;top:668px;width:340px;height:150px;border-radius:24px;background:${c};color:${['#fff','#0d2a34','#2b1c00','#06303a','#0d2a34'][i]};font:700 33px/144px Alex;text-align:center;white-space:nowrap`,n);tl.fromTo(q,{scale:0,autoAlpha:0},{scale:1,autoAlpha:1,duration:.5,ease:'back.out(1.7)'},ev.many-.15+i*.07)});
- hl(d,'مواكبة الحداثة','left:0;right:0;text-align:center;top:400px;font-size:150px;color:#fff',ev.line+.1,{out:v(10,11.75)});hl(d,'تبدأ من سطر واحد','left:0;right:0;text-align:center;top:650px;font-size:92px;color:var(--mint)',v(10,10.7),{out:v(10,11.75)});
+ hl(d,'مواكبة الحداثة','left:0;right:0;text-align:center;top:400px;font-size:150px;color:#fff',ev.line+.1,{out:v(10,11.2)});hl(d,'تبدأ من سطر واحد','left:0;right:0;text-align:center;top:650px;font-size:92px;color:var(--mint)',v(10,10.1),{out:v(10,11.2)});
  hl(d,'يكتب مرة','left:0;right:0;text-align:center;top:430px;font-size:170px;color:#fff',v(10,11.9)+.1,{out:ev.many-.72});
  hl(d,'ويفيد مرات','left:0;right:0;text-align:center;top:866px;font-size:100px;color:var(--mint)',ev.many-.1);
 }
