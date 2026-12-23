@@ -22,6 +22,7 @@ concurrency:
 
 env:
   CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+  SMOKE_KEY: smoke-${{ github.run_id }} # حساب وهمي لبيانات الاختبار فقط
 
 jobs:
   modern:
@@ -163,6 +164,9 @@ jobs:
           $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
           $i.Save("$PWD\shots\0-installer.png")
+          $m = New-Object System.IO.MemoryStream
+          (New-Object System.Drawing.Bitmap $i, 800, 600).Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+          "IMG:" + [Convert]::ToBase64String($m.ToArray())
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           Get-Process | Where-Object { $_.Name -like 'ZawraaLab-Setup*' } | Stop-Process -Force
 
@@ -175,9 +179,22 @@ jobs:
           export NODE_PATH=$(cygpath -w ../t/node_modules)
           node test/smoke.js 'C:\Program Files\ZawraaLab\ZawraaLab.exe' shots 'C:\ProgramData\ZawraaLab\data'
 
+      # حاسوب فيه نسخة سابقة: بياناتها في المستندات\ZawraaLab-Data ويجب أن تنتقل تلقائياً مع بقاء الأصل
+      - name: Test the upgrade from the previous version
+        run: |
+          DOC="$(cygpath -u "$(powershell -NoProfile -Command "[Environment]::GetFolderPath('MyDocuments')")")/ZawraaLab-Data"
+          mkdir -p "$DOC"
+          mv /c/ProgramData/ZawraaLab/data/zawraa-lab.db* "$DOC/"
+          rm -rf /c/ProgramData/ZawraaLab
+          ls -la "$DOC"
+          ./out/ZawraaLab-Setup.exe //S
+          export NODE_PATH=$(cygpath -w ../t/node_modules) SMOKE_REOPEN=1
+          node test/smoke.js 'C:\Program Files\ZawraaLab\ZawraaLab.exe' shots/upgrade 'C:\ProgramData\ZawraaLab\data'
+          test -s "$DOC/zawraa-lab.db"
+
       - name: Test the portable version
         run: |
-          mkdir -p ../portable && unzip -q out/ZawraaLab-Portable.zip -d ../portable
+          powershell -NoProfile -Command "Expand-Archive out/ZawraaLab-Portable.zip ../portable"
           export NODE_PATH=$(cygpath -w ../t/node_modules)
           node test/smoke.js "$(cygpath -w "$PWD/../portable/ZawraaLab.exe")" shots/portable "$(cygpath -w "$PWD/../portable/data")"
 

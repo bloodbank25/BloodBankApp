@@ -11,7 +11,8 @@ const assert = require('node:assert');
 
 const [exe, outDir, dataDir] = process.argv.slice(2);
 const args = process.argv.slice(5);
-const PASS = 'Smoke-only-' + Math.random().toString(36).slice(2, 10);
+const PASS = process.env.SMOKE_KEY || 'Smoke-only-' + Math.random().toString(36).slice(2, 10);
+const REOPEN_ONLY = process.env.SMOKE_REOPEN === '1'; // التحقق فقط من بقاء بيانات سابقة (بعد التحديث أو النقل)
 fs.mkdirSync(outDir, { recursive: true });
 const env = { ...process.env, ZLAB_TEST_PDF: path.resolve(outDir, 'result.pdf') };
 delete env.NODE_OPTIONS;
@@ -34,6 +35,7 @@ const login = async w => { await w.fill('[name=username]', 'smoke'); await w.fil
   let { app, w, errors } = await open();
   const shot = n => w.screenshot({ path: path.join(outDir, n + '.png') });
   try {
+    if (!REOPEN_ONLY) {
     assert.equal(new URL(w.url()).protocol, 'zlab:', 'يجب أن يعمل البرنامج دون عنوان شبكة');
     await shot('1-first-run');
     await w.fill('[name=fullName]', 'مستخدم الاختبار'); await w.fill('[name=username]', 'smoke'); await w.fill('[name=password]', PASS); await w.fill('[name=password2]', PASS);
@@ -77,13 +79,14 @@ const login = async w => { await w.fill('[name=username]', 'smoke'); await w.fil
     assert(fs.readdirSync(path.join(dataDir, 'backups')).some(f => f.endsWith('.db')), 'النسخة الاحتياطية');
     assert.deepEqual(errors, []);
     await app.close();
-
     ({ app, w, errors } = await open());
+    }
     await login(w);
     await w.waitForSelector('.shell');
     await w.evaluate(() => { location.hash = '#/visits'; });
     await w.waitForFunction(() => document.body.innerText.includes('مراجع تجريبي واحد'));
-    await w.screenshot({ path: path.join(outDir, '4-reopened.png') });
+    assert.equal(path.resolve((await w.evaluate(() => window.zlabDesktop.info())).dataDir).toLowerCase(), path.resolve(dataDir).toLowerCase(), 'مكان البيانات');
+    await shot('4-reopened');
     assert.deepEqual(errors, []);
     await app.close();
     console.log('SMOKE OK');
