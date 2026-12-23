@@ -25,7 +25,7 @@ export const FIREBASE_CONFIG = null;
 // النطاق الداخلي لأسماء المستخدمين (لا يُرسل إليه أي بريد – يُستخدم فقط لتسجيل الدخول)
 export const USERNAME_DOMAIN = 'zawraa-lab.app';
 
-export const APP_VERSION = '1.5.1';
+export const APP_VERSION = '2.0.0';
 
 // القيم الافتراضية للإعدادات (يمكن تعديلها من صفحة الإعدادات داخل النظام)
 export const DEFAULT_SETTINGS = {
@@ -42,5 +42,10 @@ export const DEFAULT_SETTINGS = {
   organizerTitle: 'مساعد مختبر',
   doctors: [],          // قائمة الأطباء (للاختيار السريع)
   examiners: [],        // أسماء الفاحصين (للاختيار السريع)
+  headEn: 'Ministry of Health – Iraq\nNineveh Health Directorate\nAl-Zawraa PHC – Laboratory', // الترويسة الإنكليزية في المطبوعات
+  lockMinutes: 30,      // قفل البرنامج بعد عدم الاستخدام (0 = لا يُقفل)
+  paper: 'A5',          // حجم ورق نتيجة المراجع
+  customTests: [],      // فحوصات أضافها المختبر
+  packages: [],         // حزم الاختيار السريع التي أضافها المختبر
   catalog: {}           // تعديلات دليل الفحوصات (رموز الإحصاء والقيم الطبيعية)
 };

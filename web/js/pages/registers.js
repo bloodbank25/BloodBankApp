@@ -11,14 +11,14 @@ const val = (v, k) => {
   const r = (v.results || {})[k];
   if (!(v.tests || []).includes(k)) return { text: '' };
   const text = t ? resultText(t, r) : '';
-  return { text: text || '…', abn: !!(t && flagFor(t, r, v.sex)) };
+  return { text: text || '…', abn: !!(t && flagFor(t, r, v)) };
 };
 const fieldVal = (v, k, fk) => {
   if (!(v.tests || []).includes(k)) return { text: '' };
   const t = getTest(k);
   const r = (v.results || {})[k] || {};
   const f = t && t.fields.find(x => x.key === fk);
-  return { text: r[fk] || '…', abn: !!(f && fieldIsAbnormal(f, r[fk], v.sex)) };
+  return { text: r[fk] || '…', abn: !!(f && fieldIsAbnormal(f, r[fk], v)) };
 };
 const col = (h, fn, group) => ({ h, fn, group });
 const tcol = (h, k, group) => col(h, v => val(v, k), group);
@@ -30,10 +30,11 @@ const BASE_COLS = (withFamily = true) => [
   col('الجنس', v => ({ text: sexLabel(v.sex) }))
 ];
 
-const BLOOD_KEYS = ['bsug', 'burea', 'scr', 'ua', 'chol', 'tg', 'hdl', 'tsb', 'hb', 'wbc', 'esr', 'bg', 'pcv', 'crp', 'asot', 'rf', 'vdrl', 'hcg'];
+const BLOOD_KEYS = ['bsug', 'fbs', 'burea', 'scr', 'ua', 'chol', 'tg', 'hdl', 'tsb', 'hb', 'wbc', 'esr', 'bg', 'pcv', 'crp', 'asot', 'rf', 'vdrl', 'hcg'];
 const OTHERS_KEYS = ['widal', 'rose', 'zn', 'klb', 'gram', 'kalazar', 'sgot', 'sgpt', 'alp', 'na', 'k'];
 const URINE_KEYS = ['gue', 'pt'];
-const isExtra = k => !BLOOD_KEYS.includes(k) && !OTHERS_KEYS.includes(k) && !URINE_KEYS.includes(k);
+const STOOL_KEYS = ['gse', 'fob', 'hpag'];
+const isExtra = k => !STOOL_KEYS.includes(k) && !BLOOD_KEYS.includes(k) && !OTHERS_KEYS.includes(k) && !URINE_KEYS.includes(k);
 
 const TYPES = {
   daily: {
@@ -44,28 +45,28 @@ const TYPES = {
       col('الجنس', v => ({ text: sexLabel(v.sex) })),
       col('اسم الفحص', v => ({ text: (v.tests || []).map(k => k === 'other' ? (v.otherTestName || 'Other') : testLabel(k)).join(' + ') })),
       col('اسم الطبيب', v => ({ text: v.doctor || '' })),
-      col('اسم الفاحص', v => ({ text: v.resultsByName || v.createdByName || '' }))
+      col('اسم الفاحص', v => ({ text: v.resultsByName || '' }))
     ]
   },
   blood: {
     title: 'سجلات المختبر / سجل فحص نماذج الدم', coll: 'visits', filter: v => (v.tests || []).some(k => BLOOD_KEYS.includes(k)),
     cols: () => [
       ...BASE_COLS(),
-      tcol('B.Sug', 'bsug'), tcol('B.Urea', 'burea'), tcol('S.Cr', 'scr'), tcol('U.A', 'ua'), tcol('Chol', 'chol'), tcol('Tri G', 'tg'),
+      tcol('B.Sug', 'bsug'), tcol('FBS', 'fbs'), tcol('B.Urea', 'burea'), tcol('S.Cr', 'scr'), tcol('U.A', 'ua'), tcol('Chol', 'chol'), tcol('Tri G', 'tg'),
       tcol('HDL', 'hdl'), tcol('T.S.B', 'tsb'), tcol('Hb', 'hb'), tcol('WBC count', 'wbc'), tcol('ESR', 'esr'),
       col('ABO', v => fieldVal(v, 'bg', 'abo'), 'BG'), col('RH', v => fieldVal(v, 'bg', 'rh'), 'BG'),
       tcol('PCV', 'pcv'), tcol('CRP', 'crp'), tcol('ASOT', 'asot'), tcol('RF', 'rf'), tcol('VDRL', 'vdrl'), tcol('HCG For preg', 'hcg')
     ]
   },
   blood2: {
-    title: 'سجل فحص نماذج الدم (2) – Widal والفحوصات الأخرى', coll: 'visits', filter: v => (v.tests || []).some(k => OTHERS_KEYS.includes(k) || (isExtra(k) && k !== 'gse')),
+    title: 'سجل فحص نماذج الدم (2) – Widal والفحوصات الأخرى', coll: 'visits', filter: v => (v.tests || []).some(k => OTHERS_KEYS.includes(k) || isExtra(k)),
     cols: () => [
       col('اسم المريض', v => ({ text: v.patientName, cls: 'name' })),
       ...['to', 'th', 'ao', 'ah', 'bo', 'bh'].map(f => col(f.toUpperCase(), v => fieldVal(v, 'widal', f), 'Widal test')),
       tcol('Rose Bengal', 'rose'), tcol('Z-N stain', 'zn'), tcol('KLB - Stain', 'klb'), tcol('Gram stain', 'gram'), tcol('Kalazar', 'kalazar'),
       tcol('SGOT', 'sgot', 'Optional'), tcol('SGPT', 'sgpt', 'Optional'), tcol('AL. PH', 'alp', 'Optional'), tcol('Na', 'na', 'Optional'), tcol('K', 'k', 'Optional'),
       col('Others', v => {
-        const parts = (v.tests || []).filter(k => isExtra(k) && k !== 'gse').map(k => {
+        const parts = (v.tests || []).filter(k => isExtra(k)).map(k => {
           const t = getTest(k); const r = (v.results || {})[k];
           const name = k === 'other' ? (v.otherTestName || 'Other') : (t ? t.name : k);
           return `${name}: ${t ? (resultText(t, r) || '…') : ''}`;
@@ -85,7 +86,7 @@ const TYPES = {
     ]
   },
   stool: {
-    title: 'سجل فحص الخروج (GSE)', coll: 'visits', filter: v => (v.tests || []).some(k => ['gse', 'fob', 'hpag'].includes(k)),
+    title: 'سجل فحص الخروج (GSE)', coll: 'visits', filter: v => (v.tests || []).some(k => STOOL_KEYS.includes(k)),
     cols: () => [
       ...BASE_COLS(),
       ...[['col', 'Colour'], ['cons', 'Consistency'], ['pus', 'Pus Cell'], ['rbc', 'RBCs'], ['ova', 'Ova / Cyst'], ['oth', 'Others']].map(([k, h]) => col(h, v => fieldVal(v, 'gse', k), 'GSE')),
@@ -102,7 +103,8 @@ const TYPES = {
       col('رقم الشريحة', r => ({ text: r.slideNo || '' })),
       col('تاريخ أخذ الشريحة', r => ({ text: fmtDate(r.slideDate || r.date) })),
       col('العنوان', r => ({ text: r.address || '', cls: 'wide' })),
-      col('النتيجة', r => ({ text: r.result || 'قيد الفحص', abn: !!r.result && r.result !== 'Negative' }))
+      col('النتيجة', r => ({ text: r.result || 'قيد الفحص', abn: !!r.result && r.result !== 'Negative' })),
+      col('الملاحظات', r => ({ text: r.notes || '' }))
     ]
   },
   prenatal: {
@@ -116,7 +118,7 @@ const TYPES = {
       col('العنوان الكامل', r => ({ text: r.address || '', cls: 'wide' })),
       col('رقم الهاتف', r => ({ text: r.phone || '' })),
       ...PRENATAL_TESTS.map(t => col(t.label, r => { const x = (r.tests || {})[t.key]; return { text: x === 'pending' ? 'انتظار' : (x || ''), abn: x === 'Positive' }; })),
-      col('الملاحظات', r => ({ text: [r.fileNo, r.notes].filter(Boolean).join(' – ') }))
+      col('الملاحظات', r => ({ text: [r.fileNo && 'ملف ' + r.fileNo, r.notes].filter(Boolean).join(' – ') }))
     ]
   },
   newborn: {
@@ -131,7 +133,10 @@ const TYPES = {
       col('نوع الرضاعة', r => ({ text: r.feeding || '' })),
       col('رقم الموبايل', r => ({ text: [r.mobile1, r.mobile2].filter(Boolean).join(' / ') })),
       col('العنوان مع أقرب نقطة دالة', r => ({ text: [r.mahalla && 'محلة ' + r.mahalla, r.zuqaq && 'ز ' + r.zuqaq, r.dar && 'د ' + r.dar, r.landmark].filter(Boolean).join(' – '), cls: 'wide' })),
-      col('رقم البطاقة', r => ({ text: r.cardSN || '' }))
+      col('رقم البطاقة', r => ({ text: r.cardSN || '' })),
+      col('نوع العينة', r => ({ text: (r.sampleType || '').replace('عينة ', '') })),
+      col('تاريخ السحب', r => ({ text: fmtDate(r.collectionDate || r.date) })),
+      col('الحالة / النتيجة', r => ({ text: r.status || '', abn: /غير طبيعية|مرفوضة/.test(r.status || '') }))
     ]
   }
 };
@@ -188,7 +193,7 @@ export default {
           <button class="btn btn-ghost btn-sm" id="this-month">هذا الشهر</button>
           <span class="spacer"></span>
           <button class="btn btn-ghost" id="csv">${icon('download')} تصدير Excel</button>
-          <button class="btn btn-primary" id="print">${icon('print')} طباعة</button>
+          <button class="btn btn-primary" id="print" data-print>${icon('print')} طباعة</button>
         </div>
       </div>
       <div class="card reg-preview">

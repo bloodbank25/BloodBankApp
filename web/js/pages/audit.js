@@ -1,5 +1,5 @@
-import { html, icon, todayISO, addDays, fmtDateTime, emptyState, debounce, downloadCSV } from '../ui.js';
-import { store, COLL_LABELS, ACTION_LABELS } from '../core.js';
+import { html, icon, todayISO, addDays, fmtDate, fmtDateTime, emptyState, openModal, toast, debounce, downloadCSV } from '../ui.js';
+import { store, currentUser, COLL_LABELS, ACTION_LABELS } from '../core.js';
 
 export default {
   title: 'سجل النشاط',
@@ -8,6 +8,7 @@ export default {
     const to = params.get('to') || todayISO();
     const from = params.get('from') || addDays(to, -6);
     const rows = (await store.query('audit', { from, to })).sort((a, b) => b.at - a.at);
+    const isAdmin = currentUser().role === 'admin' && store.mode === 'desktop';
     let q = '';
 
     el.innerHTML = String(html`
@@ -18,10 +19,24 @@ export default {
           <label class="search">${icon('search')}<input type="search" id="q" placeholder="بحث بالمستخدم أو العملية…"></label>
           <span class="spacer"></span>
           <button class="btn btn-ghost" id="csv">${icon('download')} تصدير</button>
+          ${isAdmin ? html`<button class="btn btn-ghost" id="deleted">${icon('trash')} السجلات المحذوفة</button>` : ''}
         </div>
         <div id="list"></div>
       </div>`);
 
+    if (isAdmin) el.querySelector('#deleted').onclick = async () => {
+      const del = (await store.request('/deleted')).rows;
+      openModal({
+        title: 'السجلات المحذوفة', size: 'lg',
+        body: String(del.length ? html`<div class="table-wrap"><table class="table compact"><thead><tr><th>الاسم</th><th>السجل</th><th>تاريخ السجل</th><th>حُذف في</th><th>بواسطة</th><th></th></tr></thead><tbody>
+          ${del.map((r, i) => html`<tr><td><b>${r.name}</b></td><td>${COLL_LABELS[r.coll]}</td><td>${fmtDate(r.date)}</td><td>${fmtDateTime(r.deletedAt)}</td><td>${r.deletedByName}</td><td><button type="button" class="btn btn-ghost btn-sm" data-undel="${i}">استعادة</button></td></tr>`)}</tbody></table></div>` : emptyState('لا توجد سجلات محذوفة', '', 'checkCircle')),
+        onOpen: m => m.querySelectorAll('[data-undel]').forEach(b => b.onclick = async () => {
+          const r = del[+b.dataset.undel];
+          b.disabled = true;
+          try { await store.request('/undelete', { method: 'POST', body: { coll: r.coll, id: r.id } }); b.textContent = 'أُعيد'; toast(`أُعيد سجل «${r.name}»`, 'success'); } catch (e) { b.disabled = false; toast(e.message, 'error'); }
+        })
+      });
+    };
     const list = el.querySelector('#list');
     const draw = () => {
       const s = q.toLowerCase();
@@ -31,7 +46,7 @@ export default {
         <tbody>${data.slice(0, 1000).map(r => html`<tr>
           <td data-label="الوقت" dir="ltr">${fmtDateTime(r.at)}</td><td data-label="المستخدم">${r.userName}</td>
           <td data-label="العملية"><span class="badge act-${r.action}">${ACTION_LABELS[r.action] || r.action}</span></td>
-          <td data-label="القسم">${COLL_LABELS[r.coll] || r.coll}</td><td data-label="التفاصيل">${r.summary}</td></tr>`)}</tbody></table></div>`
+          <td data-label="القسم">${COLL_LABELS[r.coll] || r.coll}</td><td data-label="التفاصيل" class="audit-sum">${r.summary}</td></tr>`)}</tbody></table></div>`
         : emptyState('لا يوجد نشاط في هذه الفترة', '', 'history'));
     };
     draw();

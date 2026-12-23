@@ -1,5 +1,5 @@
 import { html, raw, todayISO, fmtDate, sexLabel, selectOptions, num, daysBetween, isValidIraqiMobile } from '../ui.js';
-import { NB_SAMPLE_TYPES, NB_FEEDING, NB_STATUS } from '../catalog.js';
+import { latinDigits, NB_SAMPLE_TYPES, NB_FEEDING, NB_STATUS } from '../catalog.js';
 import { settings, currentUser } from '../core.js';
 import { kpi } from './common.js';
 import { createRegisterPage, fv } from './register-base.js';
@@ -83,10 +83,10 @@ export default createRegisterPage({
       <label class="field"><span>تاريخ الميلاد *</span><input type="date" name="birthDate" value="${d.birthDate || ''}" max="${todayISO()}"></label>
       <div class="field"><span>خديج</span>${yesNo('premature', d.premature)}</div>
       <div class="field"><span>توأم</span>${yesNo('twin', d.twin)}</div>
-      <label class="field"><span>عدد أسابيع الحمل</span><input name="gestWeeks" type="number" min="20" max="45" value="${d.gestWeeks || ''}"></label>
+      <label class="field"><span>عدد أسابيع الحمل</span><input name="gestWeeks" type="text" inputmode="numeric" value="${d.gestWeeks || ''}"></label>
       <label class="field"><span>نوع الرضاعة</span><select name="feeding">${selectOptions(NB_FEEDING, d.feeding)}</select></label>
-      <label class="field"><span>الوزن عند الولادة (غم)</span><input name="birthWeight" type="number" min="300" max="7000" value="${d.birthWeight || ''}"></label>
-      <label class="field"><span>الوزن الحالي (غم)</span><input name="currentWeight" type="number" min="300" max="9000" value="${d.currentWeight || ''}"></label>
+      <label class="field"><span>الوزن عند الولادة (غم)</span><input name="birthWeight" type="text" inputmode="numeric" value="${d.birthWeight || ''}"></label>
+      <label class="field"><span>الوزن الحالي (غم)</span><input name="currentWeight" type="text" inputmode="numeric" value="${d.currentWeight || ''}"></label>
     </div>
     <div class="hint" id="nb-age"></div>
     <div class="subhead">الأم والعنوان</div>
@@ -105,6 +105,7 @@ export default createRegisterPage({
     const keys = ['cardSN', 'sampleType', 'collectionDate', 'collector', 'careFileNo', 'status', 'childName', 'sex', 'birthDate', 'premature', 'twin', 'gestWeeks', 'feeding', 'birthWeight', 'currentWeight', 'motherName', 'mobile1', 'mobile2', 'governorate', 'district', 'mahalla', 'zuqaq', 'dar', 'landmark', 'notes'];
     const data = {};
     keys.forEach(k => { data[k] = fv(form, k); });
+    for (const k of ['cardSN', 'mobile1', 'mobile2', 'gestWeeks', 'birthWeight', 'currentWeight']) data[k] = latinDigits(data[k]).replace(/[\s-]/g, '');
     data.childName = data.childName.replace(/\s+/g, ' ');
     data.motherName = data.motherName.replace(/\s+/g, ' ');
     if (!data.cardSN || !data.childName || !data.sex || !data.birthDate || !data.collectionDate || !data.motherName || !data.mobile1) throw new Error('يرجى إكمال الحقول الإلزامية (*)');

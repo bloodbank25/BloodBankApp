@@ -1,5 +1,5 @@
 import { html, raw, todayISO, selectOptions, num, isValidIraqiMobile } from '../ui.js';
-import { MARITAL, PRENATAL_TESTS, PRENATAL_OPTIONS } from '../catalog.js';
+import { latinDigits, MARITAL, PRENATAL_TESTS, PRENATAL_OPTIONS } from '../catalog.js';
 import { positivity } from '../stats.js';
 import { kpi } from './common.js';
 import { createRegisterPage, fv } from './register-base.js';
@@ -18,7 +18,7 @@ export default createRegisterPage({
   icon: 'shield',
   name: r => r.name || '',
   searchText: r => [r.name, r.phone, r.address, r.fileNo].join(' '),
-  defaults: () => ({ date: todayISO(), sex: 'F', marital: 'متزوجة', pregnant: 'yes', tests: { hiv: 'pending', hcv: 'pending', hbsag: '', vdrl: 'pending' } }),
+  defaults: () => ({ date: todayISO(), sex: 'F', marital: 'متزوجة', pregnant: 'yes', tests: { hiv: 'pending', hcv: 'pending', hbsag: 'pending', vdrl: 'pending' } }),
   kpis: rows => {
     const p = positivity(rows);
     const pos = p.reduce((a, x) => a + x.pos, 0);
@@ -39,7 +39,7 @@ export default createRegisterPage({
   formHTML: d => html`
     <div class="grid grid-3">
       <label class="field span-2"><span>الاسم الثلاثي *</span><input name="name" value="${d.name || ''}"></label>
-      <label class="field"><span>العمر (سنة) *</span><input name="age" type="number" min="10" max="70" value="${d.age ?? ''}"></label>
+      <label class="field"><span>العمر (سنة) *</span><input name="age" type="text" inputmode="numeric" value="${d.age ?? ''}"></label>
       <label class="field"><span>رقم الملف / الأسرة</span><input name="fileNo" value="${d.fileNo || ''}" inputmode="numeric"></label>
       <label class="field"><span>الحالة الزوجية</span><select name="marital">${selectOptions(MARITAL, d.marital)}</select></label>
       <div class="field"><span>هل يوجد حمل؟</span><div class="seg seg-fill">
@@ -58,11 +58,12 @@ export default createRegisterPage({
     const tests = {};
     PRENATAL_TESTS.forEach(t => { tests[t.key] = fv(form, 't_' + t.key); });
     const data = {
-      name: fv(form, 'name').replace(/\s+/g, ' '), age: fv(form, 'age'), fileNo: fv(form, 'fileNo'), marital: fv(form, 'marital'),
-      pregnant: fv(form, 'pregnant'), address: fv(form, 'address'), phone: fv(form, 'phone'), date: fv(form, 'date') || todayISO(),
+      name: fv(form, 'name').replace(/\s+/g, ' '), age: latinDigits(fv(form, 'age')), fileNo: fv(form, 'fileNo'), marital: fv(form, 'marital'),
+      pregnant: fv(form, 'pregnant'), address: fv(form, 'address'), phone: latinDigits(fv(form, 'phone')).replace(/[\s-]/g, ''), date: fv(form, 'date') || todayISO(),
       notes: fv(form, 'notes'), sex: 'F', tests
     };
     if (!data.name || !data.age) throw new Error('يرجى إدخال الاسم والعمر');
+    if (!(Number(data.age) >= 10 && Number(data.age) <= 70)) throw new Error('العمر غير صحيح');
     if (!isValidIraqiMobile(data.phone)) throw new Error('رقم الهاتف يجب أن يكون 11 رقماً ويبدأ بـ 07');
     if (!Object.values(tests).some(Boolean)) throw new Error('اختر فحصاً واحداً على الأقل');
     return data;

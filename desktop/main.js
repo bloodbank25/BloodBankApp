@@ -1,115 +1,200 @@
 // =====================================================================
-//  برنامج سطح المكتب – مختبر مركز صحي الزوراء (Windows)
-//  - يفتح النظام في نافذة مستقلة (دون متصفح)
-//  - يشغّل خادم المختبر داخله لتتصل به هواتف الموظفين
-//  - عند إغلاق النافذة يبقى في شريط المهام (بجانب الساعة) لكي تستمر مزامنة الهواتف
+//  برنامج سطح المكتب – مختبر مركز صحي الزوراء (Windows 7 / 8 / 10 / 11)
+//  - برنامج مستقل: الواجهة وقاعدة البيانات داخل البرنامج نفسه، دون شبكة ودون عنوان IP
+//  - ربط الهواتف خيار إضافي (متوقف افتراضياً) يفعّله مدير النظام من الإعدادات
 // =====================================================================
-const { app, BrowserWindow, Tray, Menu, dialog, shell, nativeImage, clipboard, powerSaveBlocker } = require('electron');
+const { app, session, BrowserWindow, Tray, Menu, dialog, shell, nativeImage, clipboard, powerSaveBlocker, protocol, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-
-// Windows 7 / 8: بيئة الحماية (sandbox) وتسريع الرسوميات في Chromium تسبب انهياراً عند التشغيل
-// على بعض الأجهزة القديمة (الخطأ 0xc0000005)، لذلك نعطّلهما فيها
-const OLD_WINDOWS = process.platform === 'win32' && /^6\.[0-3]\./.test(os.release());
-if (OLD_WINDOWS || process.env.ZLAB_SAFE_MODE === '1') {
-  app.commandLine.appendSwitch('no-sandbox');
-  app.commandLine.appendSwitch('disable-gpu-sandbox');
-  app.commandLine.appendSwitch('disable-gpu');
-  app.disableHardwareAcceleration();
-}
+const scheme = require('./scheme.js');
+const { resolveDataDir, legacyDirs, signature, DB_NAME } = require('./paths.js');
 
 const APP_NAME = 'مختبر الزوراء';
 const RES = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
 const ICON = path.join(__dirname, 'build', 'icon.png');
-const startHidden = process.argv.includes('--hidden');
-
-// النسخة المحمولة «دون اتصال» (تعمل من الفلاش على هذا الحاسوب فقط):
-// البيانات بجانب البرنامج نفسه (مثلاً E:\ZawraaLab\data) ولا هواتف ولا شبكة
-const OFFLINE = (() => { try { return !!require('./package.json').zlabOffline; } catch (e) { return false; } })();
 const APP_DIR = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(process.execPath);
-if (OFFLINE) {
-  process.env.ZLAB_OFFLINE = '1';
-  process.env.DATA_DIR = process.env.DATA_DIR || path.join(APP_DIR, 'data');
-  process.env.PORT = process.env.PORT || '8090';
-  // ملف تعريف المتصفح الداخلي (نسخة مؤقتة فقط) في مسار إنكليزي ثابت؛ بيانات المختبر نفسها تبقى على الفلاش
-  const profileRoot = process.env.ProgramData && /^[\x20-\x7e]+$/.test(process.env.ProgramData) ? process.env.ProgramData : app.getPath('appData');
-  app.setPath('userData', path.join(profileRoot, 'ZawraaLab-Offline-Profile'));
-}
+const startHidden = process.argv.includes('--hidden');
+const { version: APP_VERSION, zlabOffline } = require('./package.json');
+const PORTABLE = !!zlabOffline; // النسخة المحمولة: البيانات في المجلد data بجانب البرنامج
 
-// مكان حفظ البيانات: المستندات\ZawraaLab-Data (واضح وسهل النسخ الاحتياطي)
-process.env.WEB_DIR = path.join(RES, 'web');
-process.env.DATA_DIR = process.env.DATA_DIR || path.join(app.getPath('documents'), 'ZawraaLab-Data');
-process.env.PORT = process.env.PORT || '8080';
-const URL = `http://localhost:${process.env.PORT}/`;
+// ---------- ملف تعريف نافذة البرنامج (ملفات مؤقتة فقط، لا بيانات مرضى) ----------
+const OLD_WINDOWS = process.platform === 'win32' && /^6\.[0-3]\./.test(os.release());
+if (process.env.ZLAB_PROFILE_DIR) app.setPath('userData', process.env.ZLAB_PROFILE_DIR);
+else if (PORTABLE || OLD_WINDOWS) {
+  const root = process.env.ProgramData && /^[\x20-\x7e]+$/.test(process.env.ProgramData) ? process.env.ProgramData : app.getPath('appData');
+  app.setPath('userData', path.join(root, PORTABLE ? 'ZawraaLab-Offline-Profile' : 'ZawraaLab-Profile'));
+}
+const profileFile = name => path.join(app.getPath('userData'), name);
+const exists = f => { try { return fs.existsSync(f); } catch (e) { return false; } };
+const touch = f => { try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, new Date().toISOString()); } catch (e) { /* */ } };
+const remove = f => { try { fs.unlinkSync(f); } catch (e) { /* */ } };
+
+// ---------- الوضع الآمن ----------
+// الأنظمة القديمة وكروت الشاشة المعطوبة تُسقط النافذة عند التشغيل. إذا لم تكتمل المرة السابقة
+// (أو تعطل معالج الرسوميات) يعمل البرنامج تلقائياً دون تسريع الرسوميات.
+const SAFE_FLAG = profileFile('safe-mode');
+const STARTING_FLAG = profileFile('starting');
+const gotLock = app.requestSingleInstanceLock();
+if (gotLock && exists(STARTING_FLAG)) touch(SAFE_FLAG);
+const SAFE_MODE = OLD_WINDOWS || process.env.ZLAB_SAFE_MODE === '1' || exists(SAFE_FLAG);
+if (SAFE_MODE) {
+  app.commandLine.appendSwitch('disable-gpu-sandbox');
+  app.commandLine.appendSwitch('disable-gpu');
+  app.disableHardwareAcceleration();
+}
+if (OLD_WINDOWS) app.commandLine.appendSwitch('no-sandbox');
+// بعد تعطل سابق على Windows القديم نستخدم محرك قاعدة البيانات الأبسط (نفس الملف ونفس البيانات)
+if (OLD_WINDOWS && exists(SAFE_FLAG)) process.env.ZLAB_DB = 'sqljs';
+// خانات التاريخ بصيغة يوم/شهر/سنة مهما كانت لغة Windows
+app.commandLine.appendSwitch('lang', 'en-GB');
+// نافذة البرنامج لا تتصل بالإنترنت أبداً (لا تحديثات للمتصفح ولا قواميس)
+app.commandLine.appendSwitch('no-proxy-server');
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
+
+scheme.register(protocol);
 
 let win = null;
 let tray = null;
 let quitting = false;
 let serverInfo = null;
 let trayHintShown = false;
+let srv = null;
+let network = false; // ربط الهواتف (اختياري)
 
-if (!app.requestSingleInstanceLock()) {
+if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', () => showWindow());
-  app.whenReady().then(boot);
+  app.whenReady().then(boot).catch(fatal);
 }
+
+function fatal(e) {
+  remove(STARTING_FLAG);
+  console.error(e);
+  const dir = process.env.DATA_DIR || '';
+  const known = { ENOSPC: 'القرص ممتلئ. احذف ملفات غير ضرورية ثم أعد التشغيل.', EPERM: 'لا توجد صلاحية للحفظ في مجلد البيانات.', EACCES: 'لا توجد صلاحية للحفظ في مجلد البيانات.' };
+  dialog.showErrorBox(APP_NAME, e && e.friendly ? e.message : `تعذر تشغيل البرنامج.\n${known[e && e.code] || ''}\n\nبياناتك لم تُحذف وهي محفوظة في:\n${dir}\n\nتفاصيل للدعم الفني: ${(e && e.message) || e}`);
+  app.exit(1);
+}
+
+const readConfig = dir => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')) || {}; } catch (e) { return {}; } };
 
 async function boot() {
   Menu.setApplicationMenu(null);
-  app.setAppUserModelId(OFFLINE ? 'iq.nineveh.zawraa.lab.offline' : 'iq.nineveh.zawraa.lab.desktop');
-  if (!OFFLINE) firstRunAutostart();
+  session.defaultSession.setSpellCheckerEnabled(false); // لا تنزيل قواميس ولا أي اتصال بالإنترنت
+  app.setAppUserModelId(PORTABLE ? 'iq.nineveh.zawraa.lab.offline' : 'iq.nineveh.zawraa.lab.desktop');
 
-  let srv;
-  // محرك قاعدة بيانات بديل للأنظمة القديمة (Windows 7): يُمرَّر للخادم لأنه خارج حزمة البرنامج
+  const place = resolveDataDir({ portable: PORTABLE, appDir: APP_DIR, documents: app.getPath('documents') });
+  process.env.DATA_DIR = place.dataDir;
+  process.env.WEB_DIR = path.join(RES, 'web');
+  network = !PORTABLE && readConfig(place.dataDir).network === true;
+  if (!network) {
+    // إلغاء التشغيل التلقائي المخفي الذي كانت تضيفه النسخ السابقة لخدمة الهواتف
+    if (app.isPackaged && !PORTABLE) setAutostart(false);
+    if (startHidden) { app.exit(0); return; }
+    process.env.ZLAB_OFFLINE = '1';
+  }
+  process.env.PORT = process.env.PORT || '8080';
+
+  if (!(network && startHidden)) createWindow();
+  if (win) { win.loadURL(SPLASH); win.once('ready-to-show', reveal); setTimeout(reveal, 1500); }
+
+  // محركات قاعدة بيانات بديلة للأنظمة القديمة (Windows 7): تُمرَّر للخادم لأنه خارج حزمة البرنامج
+  try { global.__zlabBetterSqlite = require('better-sqlite3'); } catch (e) { /* غير مطلوب في الأنظمة الحديثة */ }
   try { global.__zlabSqlJs = require('sql.js'); } catch (e) { /* غير مطلوب في الأنظمة الحديثة */ }
-  try {
-    srv = require(path.join(RES, 'server', 'server.js'));
-    serverInfo = await srv.start();
-  } catch (e) {
-    if (e.code !== 'EADDRINUSE' || OFFLINE) {
-      dialog.showErrorBox(APP_NAME, e.code === 'EADDRINUSE' ? 'البرنامج يعمل مسبقاً على هذا الحاسوب.' : `تعذر تشغيل البرنامج:\n${e.message || e}`);
-      app.exit(1);
-      return;
-    }
-    // الخادم يعمل مسبقاً (مثلاً عبر START.bat) – نتصل به مباشرة
-    serverInfo = { addresses: srv && srv.lanAddresses ? srv.lanAddresses() : [], external: true };
-  }
-  app.on('before-quit', () => { quitting = true; stopTunnel(); try { srv && srv.close(); } catch (e) { /* */ } });
-  if (srv && srv.mergeFromBuffers && !(serverInfo && serverInfo.external)) await offerMergeOld(srv);
-  if (OFFLINE) {
-    // دون اتصال: نافذة واحدة فقط، وإغلاقها يُنهي البرنامج
-    quitting = true;
-    createWindow(true);
-    win.on('closed', () => app.quit());
-    return;
-  }
-  if (srv && srv.setTunnelController) setupTunnel(srv);
+  srv = require(path.join(RES, 'server', 'server.js'));
+  serverInfo = await srv.start({ listen: network, embedded: true });
+  scheme.attach(protocol, srv);
+  bindIpc();
+  app.on('before-quit', () => { quitting = true; });
+  app.on('will-quit', () => { stopTunnel(); try { srv.close(); } catch (e) { console.error(e); } });
 
-  // منع دخول الحاسوب في وضع السكون أثناء عمل البرنامج (حتى لا تنقطع الهواتف)
-  try { powerSaveBlocker.start('prevent-app-suspension'); } catch (e) { /* */ }
+  if (serverInfo.recovered) {
+    await dialog.showMessageBox({
+      type: 'warning', title: APP_NAME, message: 'تم إصلاح قاعدة البيانات تلقائياً',
+      detail: `كان ملف البيانات متضرراً (غالباً بسبب انقطاع الكهرباء)، فاستُعيدت آخر نسخة احتياطية سليمة:\n${serverInfo.recovered.from}\n\n${serverInfo.recovered.saved ? `وأُنقذ ${serverInfo.recovered.saved} سجلاً أحدث من الملف المتضرر.\n` : ''}راجع آخر السجلات المُدخلة وأعد إدخال الناقص منها. احتُفظ بالملف المتضرر في:\n${serverInfo.recovered.damaged}`
+    });
+  }
+  await offerMergeOld(srv);
 
-  createTray();
-  createWindow(!startHidden);
+  if (network) {
+    firstRunAutostart();
+    if (srv.setTunnelController) setupTunnel(srv);
+    // منع دخول الحاسوب في وضع السكون أثناء عمل البرنامج (حتى لا تنقطع الهواتف)
+    try { powerSaveBlocker.start('prevent-app-suspension'); } catch (e) { /* */ }
+    createTray();
+    if (serverInfo.listenError) dialog.showErrorBox(APP_NAME, `تعذر تشغيل ربط الهواتف: ${serverInfo.listenError}\n\nالبرنامج يعمل على هذا الحاسوب بصورة طبيعية.`);
+  }
+  if (win) win.loadURL(scheme.APP_URL);
 }
 
-function createWindow(show = true) {
+const SPLASH = 'data:text/html;charset=utf-8,' + encodeURIComponent(`<!doctype html><html dir="rtl"><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0c3442;color:#fff;font:600 24px 'Segoe UI',Tahoma,sans-serif"><div>${APP_NAME}</div><div style="font-size:15px;font-weight:400;opacity:.75;margin-top:12px">جارِ فتح البرنامج…</div></body></html>`);
+
+let revealed = false;
+function reveal() {
+  if (revealed || !win || win.isDestroyed()) return;
+  revealed = true;
+  win.maximize();
+  win.show();
+}
+
+function createWindow() {
+  revealed = false;
+  touch(STARTING_FLAG);
   win = new BrowserWindow({
-    width: 1366, height: 860, minWidth: 900, minHeight: 600,
+    width: 1280, height: 720, minWidth: 900, minHeight: 560,
     title: APP_NAME, icon: ICON, show: false, backgroundColor: '#0c3442', autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, sandbox: !OLD_WINDOWS, spellcheck: false }
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: !OLD_WINDOWS, spellcheck: false, preload: path.join(__dirname, 'preload.js') }
   });
   win.removeMenu();
-  win.loadURL(URL);
-  win.once('ready-to-show', () => { if (show) { win.maximize(); win.show(); } });
-  // الروابط الخارجية تُفتح في المتصفح
-  win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
-  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(URL)) { e.preventDefault(); shell.openExternal(url); } });
-  // إعادة المحاولة إذا لم يكن الخادم جاهزاً بعد
-  win.webContents.on('did-fail-load', () => setTimeout(() => win && !win.isDestroyed() && win.loadURL(URL), 1500));
+  const wc = win.webContents;
+  // الروابط الخارجية تُفتح في المتصفح، ولا تغادر النافذة البرنامج أبداً
+  const external = url => { if (/^https?:/i.test(url)) shell.openExternal(url); };
+  wc.setWindowOpenHandler(({ url }) => { external(url); return { action: 'deny' }; });
+  wc.on('will-navigate', (e, url) => { if (!url.startsWith(scheme.APP_URL)) { e.preventDefault(); external(url); } });
+  // بعد 4 ثوانٍ من ظهور الواجهة دون انهيار يُعد التشغيل ناجحاً
+  // خلفية بيضاء بعد شاشة البداية: لون النافذة يظهر في هوامش الورق عند الطباعة
+  wc.on('did-finish-load', () => { if (!wc.getURL().startsWith(scheme.APP_URL)) return; win.setBackgroundColor('#ffffff'); setTimeout(() => remove(STARTING_FLAG), 4000); });
+  // انهيار الواجهة: إعادة فتحها (البيانات محفوظة في قاعدة البيانات)
+  let crashes = 0;
+  wc.on('render-process-gone', (e, d) => {
+    if (quitting || d.reason === 'clean-exit') return;
+    if (++crashes > 3) { touch(SAFE_FLAG); app.relaunch(); app.exit(0); return; }
+    setTimeout(() => win && !win.isDestroyed() && win.loadURL(scheme.APP_URL), 500);
+  });
+  win.on('unresponsive', async () => {
+    const r = await dialog.showMessageBox(win, { type: 'warning', title: APP_NAME, message: 'البرنامج لا يستجيب', buttons: ['انتظار', 'إعادة تحميل الواجهة'], defaultId: 0, cancelId: 0 });
+    if (r.response === 1 && !win.isDestroyed()) wc.reload();
+  });
+  // نتائج غير محفوظة عند الإغلاق: نسأل بدل تجاهل زر الإغلاق
+  wc.on('will-prevent-unload', e => {
+    const r = dialog.showMessageBoxSync(win, {
+      type: 'warning', title: APP_NAME, message: 'توجد نتائج لم تُحفظ بعد',
+      detail: 'إذا خرجت الآن ستفقد ما كتبته في هذه الصفحة.', buttons: ['البقاء للحفظ', 'الخروج دون حفظ'], defaultId: 0, cancelId: 0, noLink: true
+    });
+    if (r === 1) e.preventDefault(); else quitting = !network;
+  });
+  // تكبير وتصغير الخط، وملء الشاشة
+  wc.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown') return;
+    if (input.key === 'F11') { win.setFullScreen(!win.isFullScreen()); e.preventDefault(); return; }
+    if (!input.control || input.alt) return;
+    const z = wc.getZoomLevel();
+    if (input.key === '+' || input.key === '=') { wc.setZoomLevel(Math.min(3, z + 0.5)); e.preventDefault(); }
+    else if (input.key === '-') { wc.setZoomLevel(Math.max(-3, z - 0.5)); e.preventDefault(); }
+    else if (input.key === '0') { wc.setZoomLevel(0); e.preventDefault(); }
+  });
+  // قائمة الزر الأيمن: نسخ ولصق
+  wc.on('context-menu', (e, p) => {
+    const items = [];
+    if (p.isEditable) items.push({ label: 'قص', role: 'cut', enabled: p.editFlags.canCut });
+    if (p.isEditable || p.selectionText) items.push({ label: 'نسخ', role: 'copy', enabled: p.editFlags.canCopy });
+    if (p.isEditable) items.push({ label: 'لصق', role: 'paste', enabled: p.editFlags.canPaste }, { label: 'تحديد الكل', role: 'selectAll' });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
   win.on('close', e => {
-    if (quitting) return;
+    if (quitting || !network) return; // دون ربط هواتف: إغلاق النافذة يُنهي البرنامج
     e.preventDefault();
     win.hide();
     if (!trayHintShown && tray) {
@@ -117,14 +202,55 @@ function createWindow(show = true) {
       tray.displayBalloon && tray.displayBalloon({ iconType: 'info', title: APP_NAME, content: 'البرنامج ما زال يعمل بجانب الساعة لكي تستمر مزامنة هواتف الموظفين.' });
     }
   });
+  win.on('closed', () => { win = null; remove(STARTING_FLAG); if (!network) app.quit(); });
 }
 
+// تعطل معالج الرسوميات المتكرر: إعادة التشغيل في الوضع الآمن
+let gpuCrashes = 0;
+app.on('child-process-gone', (e, d) => {
+  if (d.type !== 'GPU' || d.reason === 'clean-exit' || quitting || SAFE_MODE) return;
+  if (++gpuCrashes >= 2) touch(SAFE_FLAG); // يُطبَّق في التشغيل القادم
+});
+
 function showWindow() {
-  if (!win || win.isDestroyed()) createWindow(true);
+  if (!win || win.isDestroyed()) { if (!srv) return; createWindow(); win.once('ready-to-show', reveal); win.loadURL(scheme.APP_URL); return; }
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
 }
+
+// =====================================================================
+//  خدمات Windows التي تحتاجها الواجهة
+// =====================================================================
+function bindIpc() {
+  const on = (name, fn) => ipcMain.handle('zlab:' + name, (e, arg) => {
+    if (!e.senderFrame || !e.senderFrame.url.startsWith(scheme.APP_URL)) throw new Error('غير مسموح');
+    return fn(arg);
+  });
+  on('info', () => ({ version: APP_VERSION, portable: PORTABLE, network, dataDir: process.env.DATA_DIR, safeMode: SAFE_MODE, tunnel: hasTunnel() }));
+  on('pick-file', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'اختر ملف البيانات', properties: ['openFile'], filters: [{ name: 'بيانات المختبر', extensions: ['db'] }, { name: 'كل الملفات', extensions: ['*'] }] });
+    return r.canceled ? '' : r.filePaths[0];
+  });
+  on('pick-folder', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'اختر الفلاش أو المجلد', properties: ['openDirectory', 'createDirectory'] });
+    return r.canceled ? '' : r.filePaths[0];
+  });
+  on('open-data', () => shell.openPath(process.env.DATA_DIR));
+  on('relaunch', () => { quitting = true; app.relaunch(); app.quit(); });
+  on('save-pdf', async opts => {
+    const o = opts || {};
+    const name = String(o.name || 'تقرير').replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 100) || 'تقرير';
+    const target = process.env.ZLAB_TEST_PDF ? { filePath: process.env.ZLAB_TEST_PDF } : await dialog.showSaveDialog(win, { title: 'حفظ بصيغة PDF', defaultPath: path.join(app.getPath('documents'), name + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    if (target.canceled || !target.filePath) return '';
+    const data = await win.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true, landscape: !!o.landscape, pageSize: o.size === 'A5' ? 'A5' : 'A4' });
+    fs.writeFileSync(target.filePath, data);
+    if (!process.env.ZLAB_TEST_PDF) shell.openPath(target.filePath);
+    return target.filePath;
+  });
+}
+
+const hasTunnel = () => { try { require.resolve('@ngrok/ngrok'); return true; } catch (e) { return false; } };
 
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
@@ -178,7 +304,7 @@ function firstRunAutostart() {
   } catch (e) { /* */ }
 }
 
-app.on('window-all-closed', e => { if (OFFLINE) app.quit(); else if (e.preventDefault) e.preventDefault(); }); // يبقى في شريط المهام
+app.on('window-all-closed', e => { if (!network) app.quit(); else if (e && e.preventDefault) e.preventDefault(); }); // يبقى في شريط المهام
 
 // =====================================================================
 //  الاتصال من أي شبكة (بدون VPN) – نفق ngrok آمن (HTTPS)
@@ -206,7 +332,7 @@ async function startTunnel(srv) {
   try { ngrok = require('@ngrok/ngrok'); }
   catch (e) {
     tunnel.state.status = 'error';
-    tunnel.state.error = 'مكوّن الاتصال من أي شبكة غير موجود في هذه النسخة (Lite). ثبّت النسخة الكاملة ZawraaLab-Setup.exe';
+    tunnel.state.error = 'مكوّن الاتصال من أي شبكة غير موجود في هذه النسخة. ثبّت النسخة ZawraaLab-Setup-Online.exe';
     if (tray) refreshTrayMenu();
     return;
   }
@@ -259,6 +385,7 @@ async function offerMergeOld(srv) {
     const candidates = [
       ...[...roots].map(r => path.join(r, 'zawraa-lab.db')),
       path.join(path.dirname(APP_DIR), 'zawraa-lab.db'),
+      PORTABLE && process.env.ProgramData && path.join(process.env.ProgramData, 'ZawraaLab', 'data', 'zawraa-lab.db'),
       path.join(app.getPath('documents'), 'ZawraaLab-Data', 'zawraa-lab.db'),
       process.env.USERPROFILE && path.join(process.env.USERPROFILE, 'Documents', 'ZawraaLab-Data', 'zawraa-lab.db'),
       process.env.OneDrive && path.join(process.env.OneDrive, 'Documents', 'ZawraaLab-Data', 'zawraa-lab.db')

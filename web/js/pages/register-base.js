@@ -1,6 +1,7 @@
 import { html, icon, toast, todayISO, monthRange, num, debounce, emptyState, openModal, confirmDialog, fmtDateTime } from '../ui.js';
 import { store, can, createRecord, updateRecord, deleteRecord } from '../core.js';
 import { sortByCreated } from '../stats.js';
+import { normalizeName } from '../text.js';
 
 /**
  * صفحة سجل عامة (الملاريا / فيروسات الحوامل / الغربلة)
@@ -35,13 +36,13 @@ export function createRegisterPage(cfg) {
       const draw = () => {
         el.querySelector('#kpis').innerHTML = String(cfg.kpis(rows));
         const s = q.trim().toLowerCase();
-        const data = rows.map((r, i) => ({ r, n: i + 1 })).filter(({ r }) => !s || cfg.searchText(r).toLowerCase().includes(s));
+        const data = rows.map((r, i) => ({ r, n: i + 1 })).filter(({ r }) => !s || normalizeName(cfg.searchText(r)).includes(normalizeName(s)));
         el.querySelector('#count').textContent = `${num(data.length)} سجل`;
         if (!rows.length) { list.innerHTML = String(emptyState('لا توجد سجلات في هذا الشهر', can('write') ? `اضغط «${cfg.addLabel}» للإضافة.` : '', cfg.icon)); return; }
         if (!data.length) { list.innerHTML = String(emptyState('لا توجد نتائج مطابقة', '', 'search')); return; }
         list.innerHTML = String(html`<div class="table-wrap"><table class="table table-cards">
           <thead><tr><th>ت</th>${cfg.columns.map(c => html`<th>${c.label}</th>`)}<th></th></tr></thead>
-          <tbody>${data.map(({ r, n }) => html`<tr class="row-link" data-id="${r.id}">
+          <tbody>${data.map(({ r, n }) => html`<tr class="row-link" tabindex="0" data-id="${r.id}">
             <td data-label="ت" class="num-cell">${n}</td>
             ${cfg.columns.map(c => html`<td data-label="${c.label}" class="${c.cls || ''}">${c.cell(r)}</td>`)}
             <td class="row-actions"><button class="icon-btn" data-tip="عرض / تعديل">${icon(can('write') ? 'edit' : 'eye')}</button></td>
@@ -56,6 +57,8 @@ export function createRegisterPage(cfg) {
         const r = rows.find(x => x.id === tr.dataset.id);
         if (r) openForm(r);
       });
+
+      list.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('tr[data-id]')) { const r = rows.find(x => x.id === e.target.dataset.id); if (r) openForm(r); } });
 
       async function openForm(rec) {
         const editable = can('write');
@@ -76,7 +79,7 @@ export function createRegisterPage(cfg) {
             const err = m.querySelector('.form-error');
             err.textContent = '';
             if (val === 'delete') {
-              if (!(await confirmDialog(`حذف سجل «${cfg.name(rec)}» نهائياً؟`, { danger: true, okLabel: 'حذف' }))) return false;
+              if (!(await confirmDialog(`حذف سجل «${cfg.name(rec)}»؟ (يستطيع مدير النظام استعادته لاحقاً)`, { danger: true, okLabel: 'حذف' }))) return false;
               await deleteRecord(cfg.coll, rec.id, cfg.name(rec));
               toast('تم الحذف', 'success');
               return true;
@@ -93,6 +96,8 @@ export function createRegisterPage(cfg) {
       }
 
       if (params.get('new') && can('write')) setTimeout(() => openForm(null), 50);
+      const openId = params.get('open');
+      if (openId) store.get(cfg.coll, openId).then(r => r && openForm(r)).catch(() => {});
       return store.watch(cfg.coll, { from, to }, r => { rows = sortByCreated(r); draw(); });
     }
   };

@@ -1,5 +1,5 @@
 import { html, raw, todayISO, fmtDate, sexLabel, ageText, selectOptions, num } from '../ui.js';
-import { MALARIA_RESULTS } from '../catalog.js';
+import { latinDigits, MALARIA_RESULTS } from '../catalog.js';
 import { kpi } from './common.js';
 import { createRegisterPage, fv } from './register-base.js';
 
@@ -41,7 +41,7 @@ export default {
       <div class="grid grid-3">
         <label class="field span-2"><span>الاسم الثلاثي *</span><input name="name" value="${d.name || ''}" required></label>
         <label class="field"><span>رقم الأسرة</span><input name="familyNo" value="${d.familyNo || ''}" inputmode="numeric"></label>
-        <div class="field"><span>العمر *</span><div class="input-group"><input name="age" type="number" min="0" step="any" value="${d.age ?? ''}"><select name="ageUnit">${selectOptions([{ v: 'y', l: 'سنة' }, { v: 'm', l: 'شهر' }, { v: 'd', l: 'يوم' }], d.ageUnit || 'y')}</select></div></div>
+        <div class="field"><span>العمر *</span><div class="input-group"><input name="age" type="text" inputmode="decimal" value="${d.age ?? ''}"><select name="ageUnit">${selectOptions([{ v: 'y', l: 'سنة' }, { v: 'm', l: 'شهر' }, { v: 'd', l: 'يوم' }], d.ageUnit || 'y')}</select></div></div>
         <div class="field"><span>الجنس *</span><div class="seg seg-fill">
           <label><input type="radio" name="sex" value="M" ${raw(d.sex === 'M' ? 'checked' : '')}><span>ذكر</span></label>
           <label><input type="radio" name="sex" value="F" ${raw(d.sex === 'F' ? 'checked' : '')}><span>أنثى</span></label></div></div>
@@ -53,11 +53,12 @@ export default {
       </div>`,
     readForm: form => {
       const data = {
-        name: fv(form, 'name').replace(/\s+/g, ' '), familyNo: fv(form, 'familyNo'), age: fv(form, 'age'), ageUnit: fv(form, 'ageUnit'),
+        name: fv(form, 'name').replace(/\s+/g, ' '), familyNo: fv(form, 'familyNo'), age: latinDigits(fv(form, 'age')).replace(/[,٫]/g, '.'), ageUnit: fv(form, 'ageUnit'),
         sex: fv(form, 'sex'), slideNo: fv(form, 'slideNo'), slideDate: fv(form, 'slideDate'), address: fv(form, 'address'),
         result: fv(form, 'result'), notes: fv(form, 'notes')
       };
       if (!data.name || data.age === '' || !data.sex || !data.slideNo || !data.slideDate) throw new Error('يرجى إكمال الحقول الإلزامية (*)');
+      if (!/^\d+(\.\d+)?$/.test(data.age)) throw new Error('العمر غير صحيح');
       data.date = data.slideDate;
       return data;
     }

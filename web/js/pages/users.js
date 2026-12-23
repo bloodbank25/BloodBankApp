@@ -20,9 +20,12 @@ export default {
     let users = [];
     let serverAddrs = [];
     let primary = '', remoteAddrs = [], offline = false;
-    if (store.mode === 'server') { const info = await store.serverInfo(); serverAddrs = (info && info.addresses) || []; remoteAddrs = (info && info.remote) || []; primary = serverAddrs[0] || ''; offline = !!(info && info.offline); }
+    if (['server', 'desktop'].includes(store.mode)) { const info = await store.serverInfo(); serverAddrs = (info && info.addresses) || []; remoteAddrs = (info && info.remote) || []; primary = serverAddrs[0] || ''; offline = !!(info && info.offline); }
     const remoteHttps = remoteAddrs.find(a => a.startsWith('https:')) || '';
 
+    const phoneBox = () => html`<div class="banner ok connect-banner">${icon('phone')} <div class="connect-text"><b>ربط هواتف الموظفين</b> (على شبكة Wi-Fi المركز نفسها)<br>
+      <b>Android:</b> يفتح تطبيق «مختبر الزوراء» ويضغط «البحث تلقائياً».<br><b>iPhone:</b> يوجّه الكاميرا إلى الرمز ثم يضغط الرابط الظاهر.</div>
+      <div class="qr-list"><figure class="qr-box">${raw(qrSvg(primary))}<figcaption dir="ltr">${primary.replace(/^http:\/\//, '')}</figcaption></figure></div></div>`;
     const load = async () => { users = (await store.listUsers()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)); draw(); };
 
     function draw() {
@@ -32,7 +35,7 @@ export default {
           <div class="muted">${users.length} حساب — ${users.filter(u => u.active).length} مفعّل</div>
           <div class="page-actions"><button class="btn btn-primary" id="add">${icon('plus')} إضافة مستخدم</button></div>
         </div>
-        ${offline ? html`<div class="banner">${icon('device')} <div><b>النسخة المحمولة – دون اتصال:</b> النظام يعمل على هذا الحاسوب فقط، والبيانات محفوظة على الفلاش بجانب البرنامج. يدخل كل موظف بحسابه من هذا الحاسوب.</div></div>`
+        ${store.mode === 'desktop' ? (serverAddrs.length ? phoneBox() : '') : offline ? html`<div class="banner">${icon('device')} <div><b>النسخة المحمولة – دون اتصال:</b> النظام يعمل على هذا الحاسوب فقط، والبيانات محفوظة على الفلاش بجانب البرنامج. يدخل كل موظف بحسابه من هذا الحاسوب.</div></div>`
           : store.mode === 'server' ? html`<div class="banner ok connect-banner">${icon('device')} <div class="connect-text"><b>ربط هواتف الموظفين بهذا الحاسوب</b><br>
             <b>Android:</b> يفتح تطبيق «مختبر الزوراء» ويضغط «البحث تلقائياً» أو يكتب العنوان:
             ${primary ? html` <b dir="ltr" class="url">${primary.replace(/^http:\/\//, '')}</b>` : html` <b dir="ltr">${store.serverUrl}</b>`}<br>

@@ -55,7 +55,7 @@ export default {
         ${dateNav(date)}
         <div class="page-actions">
           <button class="btn btn-ghost" id="csv">${icon('download')} تصدير Excel</button>
-          <button class="btn btn-primary" id="print">${icon('print')} طباعة التقرير</button>
+          <button class="btn btn-primary" id="print" data-print>${icon('print')} طباعة التقرير</button>
         </div>
       </div>
       <div class="kpis">
@@ -114,7 +114,7 @@ export default {
           <tr class="p-total"><td>المجموع</td><td></td><td>${totalTests}</td><td>${counts.reduce((a, c) => a + c.M, 0)}</td><td>${counts.reduce((a, c) => a + c.F, 0)}</td><td>${counts.reduce((a, c) => a + c.abnormal, 0)}</td></tr></tbody></table>
         <h3 class="p-h3">قائمة المراجعين</h3>
         <table class="p-table"><thead><tr><th>ت</th><th>الاسم</th><th>العمر</th><th>الجنس</th><th>الفحوصات</th><th>الطبيب</th><th>الفاحص</th></tr></thead>
-          <tbody>${v.map((x, i) => html`<tr><td>${i + 1}</td><td>${x.patientName}</td><td>${ageText(x.age, x.ageUnit)}</td><td>${sexLabel(x.sex)}</td><td>${(x.tests || []).map(testLabel).join(' + ')}</td><td>${x.doctor || ''}</td><td>${x.resultsByName || x.createdByName || ''}</td></tr>`)}</tbody></table>
+          <tbody>${v.map((x, i) => html`<tr><td>${i + 1}</td><td>${x.patientName}</td><td>${ageText(x.age, x.ageUnit)}</td><td>${sexLabel(x.sex)}</td><td>${(x.tests || []).map(testLabel).join(' + ')}</td><td>${x.doctor || ''}</td><td>${x.resultsByName || ''}</td></tr>`)}</tbody></table>
         ${printFooter({ signatures: [{ label: 'منظم التقرير', name: '' }, { label: 'مسؤول المختبر', name: s.labHead }, { label: 'مدير المركز', name: s.manager }] })}
       </div>`, { orientation: 'portrait' });
       audit('print', 'visits', '', 'التقرير اليومي ' + date);

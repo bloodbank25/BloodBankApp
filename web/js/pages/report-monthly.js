@@ -1,6 +1,6 @@
-import { html, icon, todayISO, monthRange, num, downloadCSV, toast, confirmDialog, emptyState, sexLabel, fmtDate } from '../ui.js';
+import { html, icon, setLeaveGuard, todayISO, monthRange, num, downloadCSV, toast, confirmDialog, emptyState, sexLabel, fmtDate } from '../ui.js';
 import { store, settings, can, audit, currentUser } from '../core.js';
-import { STAT_SECTIONS, STAT_LAYOUT, MONTHS, GROUPS, getTest, testLabel, MALARIA_RESULTS, NB_SAMPLE_TYPES, NB_STATUS, specialStatCode } from '../catalog.js';
+import { STAT_SECTIONS, STAT_LAYOUT, MONTHS, latinDigits, GROUPS, getTest, testLabel, MALARIA_RESULTS, NB_SAMPLE_TYPES, NB_STATUS, specialStatCode } from '../catalog.js';
 import { computeStatForm, testCounts, dailySeries, ageGroupCounts, visitAbnormalCount, positivity } from '../stats.js';
 import { kpi } from './common.js';
 import { columnChart, barList } from '../charts.js';
@@ -19,14 +19,23 @@ export default {
     const data = await loadDay(from, to);
     let overrides = (await store.getDoc(`overrides/${ym}`)) || { values: {} };
     overrides.values = overrides.values || {};
-    const stat = computeStatForm(data);
+    // overrides.all: احتساب كل المطلوب حتى دون نتيجة (الافتراضي: المُنجز فقط)
+    let stat = computeStatForm(data, { all: !!overrides.all });
     const s = settings();
     const editable = can('overrides');
 
+    // التعديل اليدوي يُحفظ مع القيمة المحسوبة وقتها { v, at }، فإذا أُضيفت سجلات بعده يظهر تنبيه (القيم القديمة أرقام فقط)
+    const part = (key, computed) => {
+      const o = overrides.values[key];
+      if (o == null || o === '') return { value: computed, computed, overridden: false, stale: false };
+      const v = Number(typeof o === 'object' ? o.v : o);
+      const at = typeof o === 'object' ? o.at : null;
+      return { value: v, computed, at, overridden: v !== computed, stale: v !== computed && at != null && at !== computed };
+    };
     const cell = code => {
       const c = stat.counts.get(code) || { opd: 0, ipd: 0 };
-      const ov = overrides.values[code];
-      return { computed: c.opd, opd: ov != null && ov !== '' ? Number(ov) : c.opd, ipd: c.ipd, overridden: ov != null && ov !== '' && Number(ov) !== c.opd };
+      const o = part(code, c.opd), i = part(code + ':ipd', c.ipd);
+      return { o, i, opd: o.value, ipd: i.value };
     };
     const sectionTotal = sec => sec.items.reduce((a, [code]) => { const c = cell(code); return { opd: a.opd + c.opd, ipd: a.ipd + c.ipd }; }, { opd: 0, ipd: 0 });
     const grandTotal = () => STAT_SECTIONS.reduce((a, sec) => a + sectionTotal(sec).opd + sectionTotal(sec).ipd, 0);
@@ -58,8 +67,7 @@ export default {
             const c = cell(code);
             return html`<tr class="${c.opd ? 'has' : ''}">
               <td class="c-code">${code}</td><td class="c-name" dir="auto">${name}</td>
-              <td class="c-n ${c.overridden ? 'ov' : ''}">${forPrint || !editable ? (c.opd || '') : html`<input type="number" min="0" data-code="${code}" value="${c.opd || ''}" placeholder="${c.computed ? '' : ''}" title="${c.overridden ? 'القيمة المحسوبة تلقائياً: ' + c.computed : ''}">`}</td>
-              <td class="c-n shaded">${c.ipd || ''}</td></tr>`;
+              ${[[code, c.o, ''], [code + ':ipd', c.i, 'shaded']].map(([key, x, cls]) => html`<td class="c-n ${cls} ${x.overridden && !forPrint ? 'ov' : ''} ${x.stale && !forPrint ? 'stale' : ''}">${forPrint || !editable ? (x.value || '') : html`<input type="text" inputmode="numeric" data-code="${key}" value="${x.value || ''}" title="${x.overridden ? 'القيمة المحسوبة تلقائياً: ' + x.computed : ''}">`}</td>`)}</tr>`;
           })}
           <tr class="sf-total"><td></td><td>المجموع</td><td class="c-n">${tot.opd || ''}</td><td class="c-n shaded">${tot.ipd || ''}</td></tr>
         </tbody></table>`;
@@ -81,47 +89,69 @@ export default {
     }
 
     function drawForm() {
-      const overriddenCount = Object.keys(overrides.values).filter(k => cell(k).overridden).length;
+      const keys = Object.keys(overrides.values).map(k => { const [code, ipd] = k.split(':'); return { code, ...cell(code)[ipd ? 'i' : 'o'] }; });
+      const overriddenCount = keys.filter(k => k.overridden).length;
+      const stale = keys.filter(k => k.stale);
       body.innerHTML = String(html`
         <div class="card">
           <div class="toolbar wrap">
             <div class="muted">${icon('sparkle')} تُحسب الأعداد تلقائياً من جميع السجلات (المراجعون، الملاريا، الغربلة، فيروسات الحوامل). ${editable ? 'يمكن تعديل أي خانة يدوياً قبل الطباعة.' : ''}</div>
             <span class="spacer"></span>
             ${editable ? html`<button class="btn btn-ghost btn-sm ${overriddenCount ? '' : 'hidden'}" id="reset-ov">${icon('history')} إرجاع القيم المحسوبة (${overriddenCount})</button>
-              <button class="btn btn-success hidden" id="save-ov">${icon('check')} حفظ التعديلات</button>` : ''}
+              <button class="btn btn-success hidden" id="save-ov" data-save>${icon('check')} حفظ التعديلات</button>` : ''}
             <button class="btn btn-ghost" id="csv">${icon('download')} تصدير Excel</button>
-            <button class="btn btn-primary" id="print">${icon('print')} طباعة الاستمارة</button>
+            <button class="btn btn-primary" id="print" data-print>${icon('print')} طباعة الاستمارة</button>
           </div>
           <div class="sf-summary"><span>إجمالي الفحوصات: <b id="grand">${num(grandTotal())}</b></span>
             ${STAT_SECTIONS.map(sec => html`<span>${sec.title}: <b>${num(sectionTotal(sec).opd + sectionTotal(sec).ipd)}</b></span>`)}</div>
         </div>
+        ${stale.length ? html`<div class="banner danger">${icon('alert')}<div><b>أُضيفت سجلات بعد التعديل اليدوي.</b> راجع هذه الخانات قبل الطباعة:
+          ${stale.map(k => html`<div>رمز ${k.code}: كتبتَ <b>${k.value}</b>، وكان المحسوب ${k.at} وأصبح الآن <b>${k.computed}</b></div>`)}</div></div>` : ''}
+        ${stat.notDone ? html`<div class="banner warn">${icon('clock')}<div><b>${num(stat.notDone)}</b> فحصاً طُلب خلال الشهر ولم تُدخل نتيجته بعد، ${overrides.all ? 'وهو محتسب في الاستمارة.' : 'فلا يُحتسب في الاستمارة (تُحسب الفحوصات المُنجزة فقط).'}
+          ${editable ? html`<br><button type="button" class="link" id="toggle-all">${overrides.all ? 'احتساب الفحوصات المُنجزة فقط' : 'احتساب كل الفحوصات المطلوبة في هذا الشهر'}</button>` : ''}</div></div>` : ''}
+        ${stat.overlap ? html`<div class="banner">${icon('alert')}<div>${num(stat.overlap)} فحصاً (Hb / PCV / WBC / PLT) سُجّل مع CBC للمراجع نفسه، فاحتُسب مرتين (في رمزه وفي رمز CBC). راجعها إذا كانت العينة واحدة.</div></div>` : ''}
         <div class="card sf-card">${formHeader()}${formGrid(false)}</div>
         ${stat.uncoded.length ? html`<div class="card"><div class="card-head"><h3>${icon('alert')} فحوصات ليس لها رمز في الاستمارة</h3></div>
           <p class="muted">هذه الفحوصات أُجريت لكنها غير مرتبطة برمز في الاستمارة. يمكن لمدير النظام ربطها برمز من «الإعدادات ← دليل الفحوصات».</p>
           <table class="table compact"><thead><tr><th>الفحص</th><th>العدد</th></tr></thead><tbody>${stat.uncoded.map(u => html`<tr><td>${u.name}</td><td>${num(u.opd + u.ipd)}</td></tr>`)}</tbody></table></div>` : ''}`);
 
       const saveBtn = body.querySelector('#save-ov');
+      const tog = body.querySelector('#toggle-all');
+      if (tog) tog.onclick = async () => {
+        const next = { ...overrides, all: !overrides.all };
+        try { await store.setDoc(`overrides/${ym}`, next); } catch (e) { toast(e.message, 'error'); return; }
+        overrides = next;
+        stat = computeStatForm(data, { all: overrides.all });
+        audit('update', 'overrides', ym, overrides.all ? 'احتساب كل الفحوصات المطلوبة' : 'احتساب الفحوصات المُنجزة فقط');
+        drawForm();
+      };
       const pending = {};
       body.querySelectorAll('input[data-code]').forEach(inp => inp.addEventListener('input', () => {
         pending[inp.dataset.code] = inp.value;
         saveBtn.classList.remove('hidden');
       }));
-      if (saveBtn) saveBtn.onclick = async () => {
+      const saveOv = async () => {
         const values = { ...overrides.values };
-        for (const [code, v] of Object.entries(pending)) {
-          const comp = (stat.counts.get(code) || { opd: 0 }).opd;
-          if (v === '' ? comp === 0 : Number(v) === comp) delete values[code]; else values[code] = v === '' ? 0 : Number(v);
+        for (const [key, raw] of Object.entries(pending)) {
+          const v = latinDigits(raw).trim();
+          if (v && !/^\d{1,6}$/.test(v)) { toast(`القيمة «${raw}» في رمز ${key.split(':')[0]} ليست رقماً صحيحاً`, 'error'); return; }
+          const [code, ipd] = key.split(':');
+          const comp = (stat.counts.get(code) || { opd: 0, ipd: 0 })[ipd ? 'ipd' : 'opd'];
+          if (Number(v || 0) === comp) delete values[key]; else values[key] = { v: Number(v || 0), at: comp };
         }
         const u = currentUser();
-        overrides = { values, updatedAt: Date.now(), updatedByName: u.fullName };
-        try { await store.setDoc(`overrides/${ym}`, overrides); audit('update', 'overrides', ym, 'تعديل يدوي للاستمارة الإحصائية'); toast('تم حفظ تعديلات الاستمارة', 'success'); drawForm(); }
-        catch (e) { toast(e.message, 'error'); }
+        const next = { ...overrides, values, updatedAt: Date.now(), updatedByName: u.fullName };
+        try { await store.setDoc(`overrides/${ym}`, next); overrides = next; audit('update', 'overrides', ym, 'تعديل يدوي للاستمارة الإحصائية'); toast('تم حفظ تعديلات الاستمارة', 'success'); drawForm(); return true; }
+        catch (e) { toast(e.message, 'error'); return false; }
       };
+      if (saveBtn) saveBtn.onclick = saveOv;
+      setLeaveGuard({ dirty: () => Object.keys(pending).length > 0, save: saveOv });
       const reset = body.querySelector('#reset-ov');
       if (reset) reset.onclick = async () => {
         if (!(await confirmDialog('إلغاء كل التعديلات اليدوية والعودة للأعداد المحسوبة تلقائياً؟'))) return;
-        overrides = { values: {}, updatedAt: Date.now() };
-        await store.setDoc(`overrides/${ym}`, overrides);
+        const next = { ...overrides, values: {}, updatedAt: Date.now() };
+        try { await store.setDoc(`overrides/${ym}`, next); } catch (e) { toast(e.message, 'error'); return; }
+        overrides = next;
         audit('update', 'overrides', ym, 'إرجاع القيم المحسوبة');
         drawForm();
       };
@@ -132,11 +162,15 @@ export default {
           for (const [code, name] of sec.items) { const c = cell(code); rows.push([`'${code}`, name, c.opd || '', c.ipd || '']); }
           const t = sectionTotal(sec); rows.push(['', 'المجموع', t.opd, t.ipd]);
         }
+        if (stat.uncoded.length) rows.push([], ['ملحق', 'فحوصات أُجريت وليس لها رمز في الاستمارة'], ...stat.uncoded.map(u => ['', u.name, u.opd || '', u.ipd || '']));
         downloadCSV(`استمارة إحصاء الفحوص ${ym}`, rows);
         audit('export', 'overrides', ym, 'تصدير الاستمارة الإحصائية');
       };
-      body.querySelector('#print').onclick = () => {
+      body.querySelector('#print').onclick = async () => {
+        if (saveBtn && !saveBtn.classList.contains('hidden')) { toast('احفظ التعديلات أولاً ثم اطبع', 'warn'); return; }
+        if (stale.length && !(await confirmDialog('أُضيفت سجلات بعد التعديل اليدوي فتغيّرت بعض القيم المحسوبة. هل راجعتها وتريد الطباعة؟', { okLabel: 'طباعة' }))) return;
         printDoc(html`<div class="p-page sf-print">${formHeader()}${formGrid(true)}
+          ${stat.uncoded.length ? html`<div class="sf-annex"><b>فحوصات أُجريت وليس لها رمز في الاستمارة:</b> ${stat.uncoded.map(u => `${u.name} (${u.opd + u.ipd})`).join('، ')}</div>` : ''}
           <div class="sf-foot"><div><div>منظم الاستمارة</div><div>${s.organizerTitle ? s.organizerTitle + ' / ' : ''}${s.organizer}</div></div><div><div>مدير المؤسسة الصحية</div><div>${s.manager}</div></div></div></div>`, { orientation: 'portrait' });
         audit('print', 'overrides', ym, 'طباعة الاستمارة الإحصائية');
       };
@@ -161,7 +195,7 @@ export default {
       body.innerHTML = String(html`
         <div class="toolbar wrap"><span class="spacer"></span>
           <button class="btn btn-ghost" id="csv">${icon('download')} تصدير Excel</button>
-          <button class="btn btn-primary" id="print">${icon('print')} طباعة التقرير الشهري</button></div>
+          <button class="btn btn-primary" id="print" data-print>${icon('print')} طباعة التقرير الشهري</button></div>
         <div class="kpis">
           ${kpi('مراجعو الشهر', num(v.length), { icon: 'users', sub: `ذكور ${num(male)} · إناث ${num(female)}` })}
           ${kpi('فحوصات المراجعين', num(totalTests), { icon: 'flask', sub: `${workDays ? (totalTests / workDays).toFixed(1) : 0} فحص / يوم عمل` })}
@@ -241,6 +275,7 @@ export default {
     }
 
     if (tab === 'analysis') drawAnalysis(); else if (tab === 'units') drawUnits(); else drawForm();
+    return () => setLeaveGuard(null);
   }
 };
 

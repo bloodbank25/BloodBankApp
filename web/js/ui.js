@@ -69,6 +69,11 @@ const P = {
   sparkle: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
   activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
   filter: '<path d="M22 3H2l8 9.5V19l4 2v-8.5z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/>',
+  tag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1"/>',
+  usb: '<path d="M12 2v16M9 5l3-3 3 3M12 14l5-3V8M12 12 7 9V7"/><circle cx="12" cy="20" r="2"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.7M12 17h.01"/>',
+  phone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
   more: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>'
 };
 
@@ -85,6 +90,8 @@ export function toast(msg, type = 'info', ms = 3800) {
   const ic = { success: 'checkCircle', error: 'alert', warn: 'alert', info: 'sparkle' }[type] || 'sparkle';
   el.innerHTML = `${icon(ic)}<span>${esc(msg)}</span>`;
   box.appendChild(el);
+  while (box.children.length > 3) box.firstChild.remove();
+  if (type === 'success') box.querySelectorAll('.toast-success').forEach(x => { if (x !== el) x.remove(); });
   requestAnimationFrame(() => el.classList.add('show'));
   setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 300); }, ms);
 }
@@ -96,10 +103,11 @@ export function toast(msg, type = 'info', ms = 3800) {
  */
 export function openModal({ title, body = '', actions = [{ label: 'إغلاق', value: null }], size = '', onOpen, onAction }) {
   return new Promise(resolve => {
+    const opener = document.activeElement;
     const wrap = document.createElement('div');
     wrap.className = 'modal-backdrop';
     wrap.innerHTML = `
-      <div class="modal ${size}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      <div class="modal ${size}" role="dialog" aria-modal="true" aria-label="${esc(title)}" tabindex="-1">
         <header class="modal-head"><h3>${esc(title)}</h3>
           <button type="button" class="icon-btn" data-close aria-label="إغلاق">${icon('x')}</button></header>
         <div class="modal-body">${body}</div>
@@ -108,46 +116,77 @@ export function openModal({ title, body = '', actions = [{ label: 'إغلاق', 
     document.body.appendChild(wrap);
     document.body.classList.add('modal-open');
     const modal = wrap.querySelector('.modal');
-    let done = false;
+    const form = modal.querySelector('form');
+    const snapshot = () => form ? JSON.stringify(formValues(form)) : '';
+    let initial = '';
+    let done = false, busy = false;
+    const mainIdx = actions.findIndex(a => /btn-(primary|danger|success)/.test(a.cls || ''));
+    const isTop = () => { const all = document.querySelectorAll('.modal-backdrop:not(.closing)'); return all[all.length - 1] === wrap; };
     const close = v => {
       if (done) return; done = true;
       wrap.classList.remove('show');
-      document.removeEventListener('keydown', onKey);
+      wrap.classList.add('closing');
+      document.removeEventListener('keydown', onKey, true);
       setTimeout(() => { wrap.remove(); if (!document.querySelector('.modal-backdrop')) document.body.classList.remove('modal-open'); }, 150);
+      if (opener && opener.isConnected && opener.focus) opener.focus();
       resolve(v);
+    };
+    // نموذج فيه بيانات مكتوبة لا يُغلق بالخطأ
+    const dismiss = async () => {
+      if (busy) return;
+      if (form && snapshot() !== initial && !(await confirmDialog('ما كتبته في هذه النافذة لم يُحفظ. هل تريد إغلاقها وفقدانه؟', { okLabel: 'إغلاق دون حفظ', danger: true }))) return;
+      close(null);
     };
     const run = async (i, btn) => {
       const a = actions[i];
-      if (onAction && a.value != null) {
-        if (btn) btn.disabled = true;
-        try {
-          const r = await onAction(a.value, modal);
-          if (r === false) { if (btn) btn.disabled = false; return; }
-          close(r === undefined || r === true ? a.value : r);
-        } catch (err) {
-          if (btn) btn.disabled = false;
-          toast(err.message || String(err), 'error');
-        }
-      } else close(a.value);
+      if (busy) return;
+      if (a.value == null) return dismiss();
+      if (!onAction) return close(a.value);
+      busy = true;
+      if (btn) btn.disabled = true;
+      try {
+        const r = await onAction(a.value, modal);
+        busy = false;
+        if (btn) btn.disabled = false;
+        if (r !== false) close(r === undefined || r === true ? a.value : r);
+      } catch (err) {
+        busy = false;
+        if (btn) btn.disabled = false;
+        const box = modal.querySelector('.form-error');
+        if (box) box.textContent = err.message || String(err); else toast(err.message || String(err), 'error');
+      }
     };
-    const onKey = e => { if (e.key === 'Escape') close(null); };
-    document.addEventListener('keydown', onKey);
-    wrap.addEventListener('mousedown', e => { if (e.target === wrap) close(null); });
+    const onKey = e => {
+      if (!isTop()) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismiss(); return; }
+      if (e.key === 'F9' && mainIdx >= 0) { e.preventDefault(); e.stopPropagation(); run(mainIdx, wrap.querySelector(`.modal-foot [data-idx="${mainIdx}"]`)); return; }
+      if (e.key !== 'Tab') return;
+      const f = [...modal.querySelectorAll('button,input,select,textarea,a[href],[tabindex="0"]')].filter(x => !x.disabled && x.offsetParent !== null);
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    wrap.addEventListener('mousedown', e => { if (e.target === wrap && !form) close(null); });
     wrap.addEventListener('click', e => {
-      if (e.target.closest('[data-close]')) return close(null);
+      if (e.target.closest('[data-close]')) return dismiss();
       const b = e.target.closest('.modal-foot [data-idx]');
       if (b) run(+b.dataset.idx, b);
     });
-    const form = modal.querySelector('form');
-    if (form) form.addEventListener('submit', e => {
-      e.preventDefault();
-      const idx = actions.findIndex(a => (a.cls || '').includes('btn-primary') || (a.cls || '').includes('btn-danger'));
-      if (idx >= 0) run(idx, modal.querySelector(`.modal-foot [data-idx="${idx}"]`));
-    });
+    if (form) {
+      // زر خفي يجعل مفتاح Enter يحفظ النموذج مهما كان عدد خاناته
+      form.insertAdjacentHTML('beforeend', '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true"></button>');
+      form.addEventListener('submit', e => { e.preventDefault(); if (mainIdx >= 0) run(mainIdx, modal.querySelector(`.modal-foot [data-idx="${mainIdx}"]`)); });
+    }
     requestAnimationFrame(() => wrap.classList.add('show'));
     if (onOpen) onOpen(modal);
-    const first = modal.querySelector('input:not([type=hidden]):not([readonly]),select,textarea');
-    if (first && window.innerWidth > 700) setTimeout(() => first.focus(), 60);
+    initial = snapshot();
+    const btns = [...modal.querySelectorAll('.modal-foot [data-idx]')];
+    const danger = mainIdx >= 0 && /btn-danger/.test(actions[mainIdx].cls || '');
+    const target = (window.innerWidth > 700 && modal.querySelector('.modal-body input:not([type=hidden]):not([readonly]):not(:disabled),.modal-body select:not(:disabled),.modal-body textarea:not(:disabled)'))
+      || btns[danger ? actions.findIndex(a => a.value == null) : mainIdx] || btns[0] || modal;
+    target.focus({ preventScroll: true });
   });
 }
 
@@ -157,6 +196,26 @@ export function confirmDialog(message, { title = 'تأكيد', okLabel = 'تأك
     body: `<p class="confirm-msg">${esc(message)}</p>`,
     actions: [{ label: 'إلغاء', value: null }, { label: okLabel, value: true, cls: danger ? 'btn-danger' : 'btn-primary' }]
   }).then(v => v === true);
+}
+
+// ---------- حماية ما لم يُحفظ ----------
+/** تُسجّل الصفحة حارساً { dirty: () => bool, save?: async () => bool }، فيُسأل المستخدم قبل مغادرتها */
+let guard = null;
+export const setLeaveGuard = g => { guard = g; };
+export const hasUnsaved = () => !!(guard && guard.dirty());
+window.addEventListener('beforeunload', e => { if (hasUnsaved()) { e.preventDefault(); e.returnValue = ''; } });
+/** يعيد true إذا سُمح بالمغادرة */
+export async function confirmLeave() {
+  if (!hasUnsaved()) return true;
+  const g = guard;
+  const r = await openModal({
+    title: 'توجد بيانات غير محفوظة',
+    body: '<p class="confirm-msg">ما كتبته في هذه الصفحة لم يُحفظ بعد.</p>',
+    actions: [{ label: 'البقاء في الصفحة', value: null }, { label: 'خروج دون حفظ', value: 'drop', cls: 'btn-ghost danger' }, ...(g.save ? [{ label: 'حفظ ثم خروج', value: 'save', cls: 'btn-primary' }] : [])]
+  });
+  if (r === 'drop') { guard = null; return true; }
+  if (r === 'save') { const ok = await g.save(); if (ok) guard = null; return !!ok; }
+  return false;
 }
 
 // ---------- النماذج ----------

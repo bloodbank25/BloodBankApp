@@ -1,6 +1,6 @@
 // Service Worker – تشغيل النظام دون اتصال وتسريع التحميل
 // عند نشر تحديث غيّر رقم الإصدار أدناه
-const VERSION = 'zawraa-lab-v1.5.1';
+const VERSION = 'zawraa-lab-v2.0.0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/fonts.css',
   'assets/fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2', 'assets/fonts/ibm-plex-sans-arabic-arabic-500-normal.woff2',
@@ -8,12 +8,12 @@ const SHELL = [
   'assets/fonts/ibm-plex-sans-arabic-latin-400-normal.woff2', 'assets/fonts/ibm-plex-sans-arabic-latin-500-normal.woff2',
   'assets/fonts/ibm-plex-sans-arabic-latin-600-normal.woff2', 'assets/fonts/ibm-plex-sans-arabic-latin-700-normal.woff2',
   'assets/icon.svg', 'assets/icon-192.png', 'assets/icon-512.png',
-  'js/app.js', 'js/config.js', 'js/core.js', 'js/ui.js', 'js/catalog.js', 'js/stats.js', 'js/print.js', 'js/charts.js',
-  'js/store/local.js', 'js/store/firebase.js', 'js/store/server.js', 'js/pages/connect.js', 'js/vendor/qrcode.js',
+  'js/app.js', 'js/config.js', 'js/core.js', 'js/ui.js', 'js/catalog.js', 'js/stats.js', 'js/print.js', 'js/charts.js', 'js/text.js',
+  'js/store/local.js', 'js/store/firebase.js', 'js/store/server.js', 'js/store/desktop.js', 'js/pages/connect.js', 'js/vendor/qrcode.js',
   'js/pages/common.js', 'js/pages/register-base.js', 'js/pages/login.js', 'js/pages/dashboard.js', 'js/pages/visits.js',
   'js/pages/visit.js', 'js/pages/malaria.js', 'js/pages/prenatal.js', 'js/pages/newborn.js', 'js/pages/registers.js',
   'js/pages/report-daily.js', 'js/pages/report-monthly.js', 'js/pages/users.js', 'js/pages/audit.js',
-  'js/pages/settings.js', 'js/pages/profile.js'
+  'js/pages/settings.js', 'js/pages/profile.js', 'js/pages/history.js', 'js/pages/search.js'
 ];
 
 self.addEventListener('install', e => {

@@ -78,7 +78,7 @@ export const GROUPS = [
 const NP = ['Negative', 'Positive'];
 const NR = ['Non-reactive', 'Reactive'];
 const TITERS = ['Negative', '1/20', '1/40', '1/80', '1/160', '1/320', '1/640'];
-const HPF = ['0-1', '1-2', '2-4', '4-6', '6-8', '8-10', '10-15', '15-20', '20-25', 'Many', 'Packed'];
+const HPF = ['Nil', '0-1', '0-2', '1-2', '2-3', '2-4', '3-5', '4-6', '6-8', '8-10', '10-15', '15-20', '20-25', 'Many', 'Packed'];
 const GRADE = ['Nil', 'Trace', '+', '++', '+++', '++++'];
 
 // type: num | select | text | multi
@@ -86,6 +86,7 @@ const GRADE = ['Nil', 'Trace', '+', '++', '+++', '++++'];
 export const TESTS = [
   // ===== كيمياء الدم =====
   { key: 'bsug',  name: 'B.Sugar',      ar: 'سكر الدم',            group: 'chem', stat: '01',  type: 'num', unit: 'mg/dL', ref: { all: [70, 140] } },
+  { key: 'fbs',   name: 'F.B.S',        ar: 'سكر الدم صائم',       group: 'chem', stat: '01',  type: 'num', unit: 'mg/dL', ref: { all: [70, 99] } },
   { key: 'burea', name: 'B.Urea',       ar: 'يوريا الدم',          group: 'chem', stat: '02',  type: 'num', unit: 'mg/dL', ref: { all: [15, 45] } },
   { key: 'scr',   name: 'S.Cr',         ar: 'الكرياتينين',          group: 'chem', stat: '03',  type: 'num', unit: 'mg/dL', ref: { M: [0.7, 1.3], F: [0.6, 1.1] } },
   { key: 'ua',    name: 'U.A',          ar: 'حامض اليوريك',        group: 'chem', stat: '05',  type: 'num', unit: 'mg/dL', ref: { M: [3.4, 7.0], F: [2.4, 6.0] } },
@@ -111,7 +112,7 @@ export const TESTS = [
       { key: 'neu',  label: 'Neutrophils',  type: 'num', unit: '%',       ref: { all: [40, 75] } },
       { key: 'lym',  label: 'Lymphocytes',  type: 'num', unit: '%',       ref: { all: [20, 45] } },
       { key: 'mon',  label: 'Monocytes',    type: 'num', unit: '%',       ref: { all: [2, 10] } },
-      { key: 'eos',  label: 'Eosinophils',  type: 'num', unit: '%',       ref: { all: [1, 6] } },
+      { key: 'eos',  label: 'Eosinophils',  type: 'num', unit: '%',       ref: { all: [0, 6] } },
       { key: 'bas',  label: 'Basophils',    type: 'num', unit: '%',       ref: { all: [0, 1] } }
   ]},
   { key: 'hb',    name: 'Hb',           ar: 'خضاب الدم',            group: 'hema', stat: '11',  type: 'num', unit: 'g/dL',    ref: { M: [13, 17], F: [12, 15.5] } },
@@ -127,11 +128,11 @@ export const TESTS = [
   ]},
 
   // ===== المصول والمناعة =====
-  { key: 'crp',    name: 'CRP',          ar: 'البروتين التفاعلي',     group: 'sero', stat: '317', type: 'select', options: NP, free: true },
-  { key: 'asot',   name: 'ASOT',         ar: 'أضداد الستربتوليسين',   group: 'sero', stat: '44',  type: 'select', options: ['Negative', 'Positive', '200 IU/mL', '400 IU/mL', '800 IU/mL'], free: true },
-  { key: 'rf',     name: 'RF',           ar: 'عامل الروماتيزم',       group: 'sero', stat: '45',  type: 'select', options: NP, free: true },
+  { key: 'crp',    name: 'CRP',          ar: 'البروتين التفاعلي',     group: 'sero', stat: '317', type: 'select', options: NP, free: true, ref: { all: [null, 6] }, cutUnit: 'mg/L' },
+  { key: 'asot',   name: 'ASOT',         ar: 'أضداد الستربتوليسين',   group: 'sero', stat: '44',  type: 'select', options: ['Negative', 'Positive', '200 IU/mL', '400 IU/mL', '800 IU/mL'], free: true, ref: { all: [null, 200] }, cutUnit: 'IU/mL' },
+  { key: 'rf',     name: 'RF',           ar: 'عامل الروماتيزم',       group: 'sero', stat: '45',  type: 'select', options: NP, free: true, ref: { all: [null, 8] }, cutUnit: 'IU/mL' },
   { key: 'vdrl',   name: 'VDRL',         ar: 'فحص الزهري',            group: 'sero', stat: '46',  type: 'select', options: NR },
-  { key: 'hcg',    name: 'HCG (Blood)',  ar: 'فحص الحمل بالدم',       group: 'sero', stat: '41',  type: 'select', options: NP },
+  { key: 'hcg',    name: 'HCG (Blood)',  ar: 'فحص الحمل بالدم',       group: 'sero', stat: '41',  type: 'select', options: NP, neverAbnormal: true },
   { key: 'widal',  name: 'Widal test',   ar: 'فحص التيفوئيد',         group: 'sero', stat: '42',  type: 'multi', fields: [
       { key: 'to', label: 'TO', options: TITERS, titer: true }, { key: 'th', label: 'TH', options: TITERS, titer: true },
       { key: 'ao', label: 'AO', options: TITERS, titer: true }, { key: 'ah', label: 'AH', options: TITERS, titer: true },
@@ -157,31 +158,31 @@ export const TESTS = [
 
   // ===== الإدرار =====
   { key: 'gue',    name: 'GUE',          ar: 'فحص الإدرار العام',     group: 'urine', stat: '62', type: 'multi', fields: [
-      { key: 'app',   label: 'Appearance',      options: ['Clear', 'Slightly turbid', 'Turbid'] },
-      { key: 'col',   label: 'Colour',          options: ['Pale yellow', 'Yellow', 'Dark yellow', 'Amber', 'Reddish', 'Red', 'Brown'] },
+      { key: 'app',   label: 'Appearance',      options: ['Clear', 'Slightly turbid', 'Turbid'], normalSet: ['Clear', 'Slightly turbid'] },
+      { key: 'col',   label: 'Colour',          options: ['Pale yellow', 'Yellow', 'Dark yellow', 'Amber', 'Reddish', 'Red', 'Brown'], normalSet: ['Pale yellow', 'Yellow', 'Dark yellow', 'Amber'] },
       { key: 'react', label: 'Reaction',        options: ['Acidic', 'Neutral', 'Alkaline'] },
       { key: 'sg',    label: 'SP.GR',           options: ['1.005', '1.010', '1.015', '1.020', '1.025', '1.030'], free: true },
       { key: 'alb',   label: 'Albumin',         options: GRADE, normalSet: ['Nil'] },
       { key: 'sugar', label: 'Sugar',           options: GRADE, normalSet: ['Nil'] },
       { key: 'bile',  label: 'Bile Pigment',    options: ['Nil', '+', '++', '+++'], normalSet: ['Nil'] },
-      { key: 'pus',   label: 'Pus Cell',        options: HPF, free: true, unit: '/HPF', normalSet: ['0-1', '1-2', '2-4'] },
-      { key: 'rbc',   label: 'RBCs',            options: HPF, free: true, unit: '/HPF', normalSet: ['0-1', '1-2'] },
+      { key: 'pus',   label: 'Pus Cell',        options: HPF, free: true, unit: '/HPF', hpfMax: 5 },
+      { key: 'rbc',   label: 'RBCs',            options: HPF, free: true, unit: '/HPF', hpfMax: 2 },
       { key: 'epi',   label: 'Epithelial Cell', options: ['Nil', 'Few', '+', '++', '+++'], free: true },
-      { key: 'cry',   label: 'Crystals',        options: ['Nil', 'Ca. oxalate +', 'Ca. oxalate ++', 'Uric acid +', 'Amorphous urate +', 'Amorphous phosphate +', 'Triple phosphate +'], free: true },
+      { key: 'cry',   label: 'Crystals',        options: ['Nil', 'Ca. oxalate +', 'Ca. oxalate ++', 'Uric acid +', 'Amorphous urate +', 'Amorphous phosphate +', 'Triple phosphate +'], free: true, abnormalRe: /triple|cystine|leucine|tyrosine/i },
       { key: 'cast',  label: 'Casts',           options: ['Nil', 'Hyaline', 'Granular', 'RBC cast', 'WBC cast'], free: true, normalSet: ['Nil', 'Hyaline'] },
       { key: 'muc',   label: 'Mucous',          options: ['Nil', '+', '++', '+++'] },
-      { key: 'oth',   label: 'Others',          options: ['Nil', 'Bacteria +', 'Yeast cells', 'Trichomonas vaginalis', 'Sperms'], free: true },
+      { key: 'oth',   label: 'Others',          options: ['Nil', 'Bacteria +', 'Yeast cells', 'Trichomonas vaginalis', 'Sperms'], free: true, normalSet: ['Nil', 'Sperms'] },
       { key: 'bilh',  label: 'Bilharzia Ova',   options: ['Not seen', 'Seen (S. haematobium)'], normalSet: ['Not seen'] }
   ], normal: { app: 'Clear', col: 'Yellow', react: 'Acidic', sg: '1.020', alb: 'Nil', sugar: 'Nil', bile: 'Nil', pus: '0-1', rbc: '0-1', epi: 'Few', cry: 'Nil', cast: 'Nil', muc: 'Nil', oth: 'Nil', bilh: 'Not seen' } },
-  { key: 'pt',     name: 'PT (Urine)',   ar: 'فحص الحمل بالإدرار',    group: 'urine', stat: '41', type: 'select', options: NP },
+  { key: 'pt',     name: 'PT (Urine)',   ar: 'فحص الحمل بالإدرار',    group: 'urine', stat: '41', type: 'select', options: NP, neverAbnormal: true },
 
   // ===== الخروج =====
   { key: 'gse',    name: 'GSE',          ar: 'فحص الخروج العام',      group: 'stool', stat: '61', type: 'multi', fields: [
-      { key: 'col',  label: 'Colour',        options: ['Brown', 'Yellow', 'Green', 'Black', 'Reddish'] },
-      { key: 'cons', label: 'Consistency',   options: ['Formed', 'Semi-formed', 'Soft', 'Loose', 'Watery', 'Mucoid', 'Bloody'] },
-      { key: 'pus',  label: 'Pus Cell',      options: HPF, free: true, unit: '/HPF', normalSet: ['0-1', '1-2', '2-4'] },
-      { key: 'rbc',  label: 'RBCs',          options: HPF, free: true, unit: '/HPF', normalSet: ['0-1', '1-2'] },
-      { key: 'ova',  label: 'Ova / Cyst',    options: ['Not seen', 'E. histolytica cyst', 'E. histolytica trophozoite', 'G. lamblia cyst', 'G. lamblia trophozoite', 'H. nana ova', 'A. lumbricoides ova', 'E. vermicularis ova'], free: true, normalSet: ['Not seen'] },
+      { key: 'col',  label: 'Colour',        options: ['Brown', 'Yellow', 'Green', 'Black', 'Reddish'], normalSet: ['Brown', 'Yellow', 'Green'] },
+      { key: 'cons', label: 'Consistency',   options: ['Formed', 'Semi-formed', 'Soft', 'Loose', 'Watery', 'Mucoid', 'Bloody'], normalSet: ['Formed', 'Semi-formed', 'Soft'] },
+      { key: 'pus',  label: 'Pus Cell',      options: HPF, free: true, unit: '/HPF', hpfMax: 5 },
+      { key: 'rbc',  label: 'RBCs',          options: HPF, free: true, unit: '/HPF', hpfMax: 2 },
+      { key: 'ova',  label: 'Ova / Cyst',    options: ['Not seen', 'E. histolytica cyst', 'E. histolytica trophozoite', 'G. lamblia cyst', 'G. lamblia trophozoite', 'H. nana ova', 'A. lumbricoides ova', 'E. vermicularis ova'], free: true, normalSet: ['Not seen', 'Nil'] },
       { key: 'oth',  label: 'Others',        options: ['Nil', 'Fat globules', 'Undigested food', 'Yeast cells', 'Starch'], free: true }
   ], normal: { col: 'Brown', cons: 'Formed', pus: '0-1', rbc: '0-1', ova: 'Not seen', oth: 'Nil' } },
   { key: 'fob',    name: 'Occult blood', ar: 'الدم الخفي',            group: 'stool', stat: '319', type: 'select', options: NP },
@@ -218,22 +219,58 @@ export const PACKAGES = [
   { label: 'CBC', tests: ['cbc'] }
 ];
 
+// ---------- حدود السلامة ----------
+/** حدود حرجة مقترحة (تستوجب إبلاغ الطبيب فوراً) – يعدّلها مدير النظام من دليل الفحوصات بعد موافقة مسؤول المختبر */
+export const CRITICAL = {
+  hb: [7, 20], pcv: [20, 60], wbc: [2, 30], plt: [50, 1000], bsug: [50, 400], fbs: [50, 400],
+  burea: [null, 200], scr: [null, 5], na: [120, 160], k: [2.8, 6.2]
+};
+/** قيم غير معقولة خارج هذه الحدود: غالباً خطأ كتابة (فاصلة منسية أو وحدة مختلفة) فيُطلب التأكيد قبل الحفظ */
+const PLAUSIBLE = {
+  hb: [1, 25], pcv: [5, 75], hct: [5, 75], wbc: [0.1, 500], plt: [1, 2000], rbc: [0.5, 10], mcv: [40, 150], mch: [10, 50], mchc: [15, 45],
+  rdw: [5, 40], mpv: [3, 20], neu: [0, 100], lym: [0, 100], mon: [0, 100], eos: [0, 100], bas: [0, 100],
+  bsug: [10, 1500], fbs: [10, 1500], burea: [2, 500], scr: [0.1, 30], ua: [0.5, 30], chol: [30, 1500], tg: [10, 6000], hdl: [3, 200], ldl: [5, 800],
+  tsb: [0, 60], hba1c: [2, 20], esr: [0, 200], bt: [0, 60], ct: [0, 60], sgot: [1, 10000], sgpt: [1, 10000], alp: [5, 5000], na: [90, 200], k: [1, 12]
+};
+/** حقول CBC المرتبطة بفحوصات مفردة */
+const CBC_TWIN = { hb: 'hb', hct: 'pcv', wbc: 'wbc', plt: 'plt' };
+/** فحوصات تختلف قيمها الطبيعية كثيراً عند الأطفال: لا تُطبَّق عليها قيم البالغين دون 15 سنة */
+const CHILD_DIFFERS = new Set(['pcv', 'hct', 'wbc', 'rbc', 'mcv', 'mch', 'mchc', 'rdw', 'neu', 'lym', 'mon', 'eos', 'alp', 'scr', 'ua']);
+/** الحد الأدنى للخضاب عند الأطفال (منظمة الصحة العالمية): [من عمر بالسنوات، إلى، الحد] */
+const CHILD_HB = [[0.5, 2, 10.5], [2, 5, 11], [5, 12, 11.5], [12, 15, 12]];
+
 // ---------- الدمج مع تعديلات الإعدادات ----------
 const BASE = new Map(TESTS.map(t => [t.key, t]));
 let merged = new Map(BASE);
 let specialStat = new Map(SPECIAL_COUNTERS.map(s => [s.key, s.stat]));
 
-export function applyCatalogOverrides(overrides = {}) {
+/** فحوصات أضافها المختبر من الإعدادات: { key, name, ar, group, kind: num | posneg | text, unit, lo, hi, stat, hidden } */
+const fromCustom = c => ({
+  key: c.key, name: c.name, ar: c.ar || '', group: GROUPS.some(g => g.key === c.group) ? c.group : 'other', stat: c.stat || '', custom: true, hidden: !!c.hidden,
+  ...(c.kind === 'num' ? { type: 'num', unit: c.unit || '', ref: { all: [c.lo ?? null, c.hi ?? null] } }
+    : c.kind === 'posneg' ? { type: 'select', options: NP, free: true } : { type: 'text' })
+});
+
+export function applyCatalogOverrides(overrides = {}, customTests = []) {
   merged = new Map();
   for (const t of TESTS) {
     const o = overrides[t.key] || {};
     const copy = { ...t };
     if (o.stat !== undefined) copy.stat = o.stat;
     // ref = { all:[lo,hi] } أو { M:[lo,hi], F:[lo,hi] }
-    if (t.type === 'num' && o.ref && (o.ref.all || o.ref.M || o.ref.F)) copy.ref = o.ref;
+    if (t.ref && o.ref && (o.ref.all || o.ref.M || o.ref.F)) copy.ref = o.ref;
+    if (CRITICAL[t.key] || o.crit) copy.crit = o.crit || CRITICAL[t.key];
     if (o.hidden) copy.hidden = true;
     merged.set(t.key, copy);
   }
+  for (const c of customTests || []) if (c && c.key && c.name && !merged.has(c.key)) merged.set(c.key, fromCustom(c));
+  // حقول CBC: القيم الطبيعية لـ Hb / PCV / WBC / PLT هي نفسها قيم الفحوصات المفردة، والبقية تُعدّل منفردة
+  const cbc = merged.get('cbc');
+  const own = (overrides.cbc && overrides.cbc.fields) || {};
+  cbc.fields = cbc.fields.map(f => {
+    const twin = CBC_TWIN[f.key] && merged.get(CBC_TWIN[f.key]);
+    return { ...f, ref: twin ? twin.ref : (own[f.key] || f.ref), crit: twin ? twin.crit : undefined };
+  });
   specialStat = new Map(SPECIAL_COUNTERS.map(s => [s.key, (overrides[s.key] && overrides[s.key].stat !== undefined) ? overrides[s.key].stat : s.stat]));
 }
 
@@ -243,25 +280,88 @@ export const activeTests = () => allTests().filter(t => !t.hidden);
 export const specialStatCode = key => specialStat.get(key) || '';
 export const testLabel = key => (merged.get(key) || { name: key }).name;
 
-// ---------- تقييم النتائج ----------
-export function refFor(test, sex) {
-  if (!test || !test.ref) return null;
-  if (test.ref.all) return test.ref.all;
-  return sex === 'F' ? (test.ref.F || test.ref.M) : (test.ref.M || test.ref.F);
+// ---------- قراءة الأرقام ----------
+const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩', FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+export const latinDigits = v => String(v ?? '').replace(/[٠-٩]/g, d => AR_DIGITS.indexOf(d)).replace(/[۰-۹]/g, d => FA_DIGITS.indexOf(d));
+
+/**
+ * قراءة نتيجة رقمية كما يكتبها الموظف: أرقام عربية أو إنكليزية، فاصلة أو نقطة، ‎<5‎ أو ‎>400‎، ‏HI / LO.
+ * يعيد { text, n, op } أو { error } – ولا يغيّر القيمة بصمت أبداً. النص الفارغ يعيد { text: '' }.
+ */
+export function parseNum(input) {
+  let s = latinDigits(input).trim().replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, '');
+  if (!s) return { text: '' };
+  if (/^(hi|high)$/i.test(s)) return { text: 'HI', op: 'HI', n: Infinity };
+  if (/^(lo|low)$/i.test(s)) return { text: 'LO', op: 'LO', n: -Infinity };
+  if (/^[<>]?\d{1,3}[,،٬]\d{3}$/.test(s)) return { error: 'هل الفاصلة عشرية أم للآلاف؟ اكتب الرقم بنقطة (9.8) أو دون فاصلة (1200)' };
+  s = s.replace(/[,،٫]/g, '.');
+  const m = /^([<>]?)(\d+(?:\.\d+)?|\.\d+)$/.exec(s);
+  if (!m) return { error: 'رقم غير صحيح' };
+  const text = m[1] + (m[2].startsWith('.') ? '0' + m[2] : m[2]);
+  return { text, op: m[1], n: Number(m[2]) };
 }
 
-export function refText(test, sex) {
-  const r = refFor(test, sex);
+// ---------- تقييم النتائج ----------
+/** who: الجنس ('M' | 'F') أو سجل المراجع كاملاً { sex, age, ageUnit, pregnant } */
+const person = who => (who && typeof who === 'object' ? who : { sex: who });
+export function ageInYears(p) {
+  const a = parseFloat(latinDigits(p.age));
+  if (isNaN(a)) return null;
+  return p.ageUnit === 'm' ? a / 12 : p.ageUnit === 'd' ? a / 365 : a;
+}
+
+/** هل تُفسَّر هذه القيمة حسب العمر (طفل ولا توجد له قيم معتمدة في الدليل)؟ */
+export function ageDependent(test, who) {
+  if (!test || !test.ref) return false;
+  const a = ageInYears(person(who));
+  if (a == null || a >= 15) return false;
+  if (test.key === 'hb') return a < 0.5;
+  if (test.key === 'tsb' || test.key === 'bsug' || test.key === 'fbs') return a < 28 / 365;
+  return CHILD_DIFFERS.has(test.key);
+}
+
+export function refFor(test, who) {
+  if (!test || !test.ref || ageDependent(test, who)) return null;
+  const p = person(who);
+  if (test.key === 'hb') {
+    const a = ageInYears(p);
+    const row = a == null ? null : CHILD_HB.find(([lo, hi]) => a >= lo && a < hi);
+    if (row) return [row[2], null];
+  }
+  const r = test.ref.all || (p.sex === 'F' ? (test.ref.F || test.ref.M) : (test.ref.M || test.ref.F));
+  // الحامل: الخضاب 11 والمكداس 33 كحد أدنى
+  if (r && p.sex === 'F' && p.pregnant && (test.key === 'hb' || test.key === 'pcv' || test.key === 'hct')) return [Math.min(r[0] ?? 99, test.key === 'hb' ? 11 : 33), r[1]];
+  return r;
+}
+
+const rangeText = r => {
   if (!r) return '';
   const [lo, hi] = r;
-  if (lo == null && hi != null) return `< ${hi}`;
-  if (hi == null && lo != null) return `> ${lo}`;
+  if (lo == null && hi != null) return `≤ ${hi}`;
+  if (hi == null && lo != null) return `≥ ${lo}`;
   if (lo != null && hi != null) return `${lo} – ${hi}`;
+  return '';
+};
+
+/** نص القيمة الطبيعية للعرض والطباعة (للأرقام وللفحوصات الوصفية) */
+export function refText(test, who) {
+  if (!test) return '';
+  if (ageDependent(test, who)) return 'حسب العمر';
+  if (test.titer) return '< 1/160';
+  if (test.hpfMax != null) return `0 – ${test.hpfMax}`;
+  if (test.type === 'num') return rangeText(refFor(test, who));
+  if (test.neverAbnormal) return '';
+  const first = (test.normalSet || test.options || [])[0] || '';
+  if (test.normalSet) return first;
+  if (/^(negative|non-reactive|not seen|no afb seen)$/i.test(first)) {
+    const cut = rangeText(refFor(test, who));
+    return cut ? `${first} (${cut} ${test.cutUnit || ''})`.replace(' )', ')') : first;
+  }
   return '';
 }
 
-const NEG_RE = /(negative|non[\s-]?reactive|not\s+seen|^nil$|no\s+afb|no\s+organism|^-$)/i;
-const POS_RE = /(positive|reactive|seen|\+)/i;
+const NEG_RE = /(negative|non[\s-]?reactive|not\s+seen|^nil$|^none$|no\s+afb|no\s+organism|^-$|سالب|سلبي|لا\s*يوجد)/i;
+const POS_RE = /(positive|reactive|seen|\+|موجب|إيجابي|ايجابي)/i;
 
 export function textIsAbnormal(v) {
   const s = String(v || '').trim();
@@ -271,31 +371,45 @@ export function textIsAbnormal(v) {
 }
 
 function titerValue(v) {
-  const m = String(v || '').match(/1\s*\/\s*(\d+)/);
+  const m = latinDigits(v).match(/1\s*[/:]\s*(\d+)/);
   return m ? +m[1] : 0;
 }
 
+const isEmpty = value => value == null || value === '' || (typeof value === 'object' && !Object.values(value).some(v => v));
+
+/** مقارنة رقم بحدّين: 'H' | 'L' | '' */
+function compare(p, r) {
+  if (!r || p.error || p.text === '') return '';
+  const [lo, hi] = r;
+  if (p.op === 'HI') return 'H';
+  if (p.op === 'LO') return 'L';
+  if (p.op === '<') return lo != null && p.n <= lo ? 'L' : '';
+  if (p.op === '>') return hi != null && p.n >= hi ? 'H' : '';
+  if (lo != null && p.n < lo) return 'L';
+  if (hi != null && p.n > hi) return 'H';
+  return '';
+}
+
 /** يعيد: 'H' | 'L' | 'A' (غير طبيعي) | '' (طبيعي) | null (لا توجد نتيجة) */
-export function flagFor(test, value, sex) {
+export function flagFor(test, value, who) {
   if (!test) return null;
-  if (value == null || value === '' || (typeof value === 'object' && !Object.values(value).some(v => v))) return null;
+  if (isEmpty(value)) return null;
   if (test.type === 'num') {
-    const n = parseFloat(String(value).replace(',', '.'));
-    if (isNaN(n)) return null;
-    const r = refFor(test, sex);
-    if (!r) return '';
-    if (r[0] != null && n < r[0]) return 'L';
-    if (r[1] != null && n > r[1]) return 'H';
-    return '';
+    const p = parseNum(value);
+    return p.error ? 'A' : compare(p, refFor(test, who));
   }
+  if (test.neverAbnormal) return '';
   if (test.type === 'select' || test.type === 'text') {
     if (test.type === 'text' && test.key !== 'gram') return '';
     if (test.key === 'gram') return /no organism/i.test(value) ? '' : (value ? 'A' : '');
+    // CRP / ASOT / RF بقيمة رقمية: تُقارن بحد العُدّة المستخدمة
+    const m = test.cutUnit && !NEG_RE.test(value) && latinDigits(value).replace(/[,٫]/g, '.').match(/([<>]?)\s*(\d+(?:\.\d+)?)/);
+    if (m) return compare({ op: m[1], n: Number(m[2]) }, refFor(test, who)) ? 'A' : (POS_RE.test(value) ? 'A' : '');
     return textIsAbnormal(value) ? 'A' : '';
   }
   if (test.type === 'multi') {
     for (const f of test.fields) {
-      if (fieldIsAbnormal(f, value[f.key], sex)) return 'A';
+      if (fieldIsAbnormal(f, value[f.key], who)) return 'A';
     }
     return '';
   }
@@ -303,24 +417,82 @@ export function flagFor(test, value, sex) {
 }
 
 /** علامة حقل رقمي داخل فحص مركّب (مثل CBC): 'H' | 'L' | '' */
-export function fieldFlag(f, v, sex) {
+export function fieldFlag(f, v, who) {
   if (f.type !== 'num' || v === '' || v == null) return '';
-  const n = parseFloat(String(v).replace(',', '.'));
-  if (isNaN(n)) return '';
-  const r = refFor(f, sex);
-  if (!r) return '';
-  if (r[0] != null && n < r[0]) return 'L';
-  if (r[1] != null && n > r[1]) return 'H';
-  return '';
+  return compare(parseNum(v), refFor(f, who));
 }
 
-export function fieldIsAbnormal(f, v, sex) {
+export function fieldIsAbnormal(f, v, who) {
   if (!v) return false;
-  if (f.type === 'num') return !!fieldFlag(f, v, sex);
+  if (f.type === 'num') return !!fieldFlag(f, v, who);
   if (f.titer) return titerValue(v) >= 160;
-  if (f.normalSet) return !f.normalSet.includes(v);
+  const s = latinDigits(v).trim();
+  if (f.hpfMax != null) {
+    if (/^(nil|none|no|-)$/i.test(s) || NEG_RE.test(s)) return false;
+    const nums = s.match(/\d+/g);
+    return nums ? Math.max(...nums.map(Number)) > f.hpfMax : true; // Many / Packed / Full
+  }
+  if (f.normalSet) return !NEG_RE.test(s) && !f.normalSet.some(x => x.toLowerCase() === s.toLowerCase());
+  if (f.abnormalRe) return f.abnormalRe.test(s);
   return false;
 }
+
+/** قائمة القيم الرقمية في نتيجة فحص: [{ test, label, value }] */
+function numericParts(t, value) {
+  if (!t || isEmpty(value)) return [];
+  if (t.type === 'num') return [{ f: t, label: t.name, value }];
+  if (t.type === 'multi') return t.fields.filter(f => f.type === 'num' && value[f.key]).map(f => ({ f, label: `${t.name} – ${f.label}`, value: value[f.key] }));
+  return [];
+}
+
+/** قيم خارج المعقول (غالباً خطأ كتابة) */
+export function implausible(t, value) {
+  return numericParts(t, value).filter(({ f, value: x }) => {
+    const p = parseNum(x), lim = PLAUSIBLE[f.key];
+    return lim && Number.isFinite(p.n) && (p.n < lim[0] || p.n > lim[1]);
+  }).map(({ f, label, value: x }) => ({ label, value: x, unit: f.unit || '', range: `${PLAUSIBLE[f.key][0]} – ${PLAUSIBLE[f.key][1]}` }));
+}
+
+/** قيم حرجة تستوجب إبلاغ الطبيب فوراً */
+export function criticals(t, value) {
+  return numericParts(t, value).filter(({ f, value: x }) => {
+    const p = parseNum(x);
+    if (!f.crit || p.error || p.text === '') return false;
+    const [lo, hi] = f.crit;
+    if (p.op === 'HI') return hi != null;
+    if (p.op === 'LO') return lo != null;
+    return (lo != null && p.n < lo && p.op !== '>') || (hi != null && p.n > hi && p.op !== '<');
+  }).map(({ f, label, value: x }) => ({ label, value: x, unit: f.unit || '' }));
+}
+export const visitCriticals = v => (v.tests || []).flatMap(k => criticals(getTest(k), (v.results || {})[k]));
+
+/** ملاحظات تطابق حسابي في CBC (تنبيه فقط ولا تمنع الحفظ) */
+export function cbcNotes(val) {
+  if (!val || typeof val !== 'object') return [];
+  const g = k => { const p = parseNum(val[k]); return val[k] && Number.isFinite(p.n) && !p.op ? p.n : null; };
+  const out = [];
+  const diff = ['neu', 'lym', 'mon', 'eos', 'bas'].map(g);
+  if (diff.every(x => x != null)) {
+    const sum = Math.round(diff.reduce((a, b) => a + b, 0) * 10) / 10;
+    if (sum < 98 || sum > 102) out.push(`مجموع العد التفريقي ${sum}% (يجب أن يقارب 100%)`);
+  }
+  const hb = g('hb'), hct = g('hct'), rbc = g('rbc'), mcv = g('mcv'), mch = g('mch');
+  if (hb && hct && Math.abs(hct - 3 * hb) > Math.max(4, hb * 0.4)) out.push(`HCT ‏${hct} لا يتناسب مع Hb ‏${hb} (المتوقع نحو ${Math.round(hb * 3)})`);
+  if (hct && rbc && mcv && Math.abs(mcv - hct * 10 / rbc) / mcv > 0.07) out.push(`MCV ‏${mcv} لا يطابق المحسوب ${(hct * 10 / rbc).toFixed(1)}`);
+  if (hb && rbc && mch && Math.abs(mch - hb * 10 / rbc) / mch > 0.07) out.push(`MCH ‏${mch} لا يطابق المحسوب ${(hb * 10 / rbc).toFixed(1)}`);
+  return out;
+}
+
+/** هل اكتملت نتيجة الفحص؟ (فصيلة الدم تحتاج ABO و RH، و CBC يحتاج الحقول الأساسية) */
+const REQUIRED_FIELDS = { bg: ['abo', 'rh'], cbc: ['wbc', 'hb', 'hct', 'plt'] };
+export function isComplete(key, value) {
+  if (!hasResult(value)) return false;
+  return !(REQUIRED_FIELDS[key] || []).some(f => !value[f]);
+}
+export const missingFields = (key, value) => {
+  const t = getTest(key);
+  return (REQUIRED_FIELDS[key] || []).filter(f => !(value || {})[f]).map(f => (t.fields.find(x => x.key === f) || {}).label);
+};
 
 /** نص مختصر للنتيجة */
 export function resultText(test, value) {

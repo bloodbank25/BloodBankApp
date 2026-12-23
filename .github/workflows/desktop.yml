@@ -1,5 +1,7 @@
 # بناء برنامج سطح المكتب (Windows) لنظام مختبر مركز صحي الزوراء
-# يُنتج ملف التثبيت ZawraaLab-Setup.exe ويُنشره في صفحة Releases.
+#  modern   : النسخة الحديثة (Windows 10 / 11 – 64-بت)
+#  legacy   : النسخة المتوافقة (Windows 7 / 8 وكل أنظمة 32-بت)
+#  release  : ملف تثبيت واحد ZawraaLab-Setup.exe يختار النسخة المناسبة، يُثبَّت ويُختبر ثم يُنشر
 name: Build Windows desktop app
 
 on:
@@ -18,52 +20,172 @@ concurrency:
   group: desktop-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
 jobs:
-  build:
+  modern:
     runs-on: windows-latest
     timeout-minutes: 40
     defaults:
       run:
         working-directory: desktop
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Install Electron
+      - name: Install
         run: npm install --no-audit --no-fund
 
-      - name: Build installer
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npm run dist
-
-      # نسخة Lite دون مكوّن الاتصال من أي شبكة (لا تحجبها برامج الحماية)
-      - name: Build Lite installer (without ngrok)
-        shell: bash
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Build installer and portable version
         run: |
-          mkdir -p full && mv dist/ZawraaLab-Setup.exe full/
-          rm -rf dist node_modules/@ngrok
-          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));delete p.dependencies['@ngrok/ngrok'];fs.writeFileSync('package.json',JSON.stringify(p,null,2))"
-          npx electron-builder --win --x64 --publish never -c.win.artifactName='ZawraaLab-Setup-Lite.${ext}'
-          mkdir -p lite && mv dist/ZawraaLab-Setup-Lite.exe lite/
-          # النسخة المحمولة «دون اتصال» للتشغيل من الفلاش (مجلد مضغوط، دون تثبيت)
+          mkdir -p out
+          npx electron-builder --win nsis --x64 --publish never -c.win.artifactName='ZawraaLab-Setup-Win10.${ext}'
+          mv dist/ZawraaLab-Setup-Win10.exe out/
           rm -rf dist
-          npx electron-builder --win zip --x64 --publish never -c.win.artifactName='ZawraaLab-Offline-Portable.${ext}' -c.extraMetadata.zlabOffline=true
-          mv full/ZawraaLab-Setup.exe lite/ZawraaLab-Setup-Lite.exe dist/
-          ls -la dist/*.exe dist/*.zip
+          npx electron-builder --win zip --x64 --publish never -c.win.artifactName='ZawraaLab-Portable.${ext}' -c.extraMetadata.zlabOffline=true
+          mv dist/ZawraaLab-Portable.zip out/
+
+      # نسخة تضم مكوّن «الاتصال من أي شبكة» للهواتف (قد تعترضها بعض برامج الحماية)
+      - name: Build the version with the internet component
+        run: |
+          rm -rf dist
+          npm install --no-audit --no-fund @ngrok/ngrok@1.8.1
+          npx electron-builder --win nsis --x64 --publish never -c.win.artifactName='ZawraaLab-Setup-Online.${ext}'
+          mv dist/ZawraaLab-Setup-Online.exe out/
+          ls -la out
 
       - uses: actions/upload-artifact@v4
         with:
-          name: zawraa-lab-windows
-          path: |
-            desktop/dist/ZawraaLab-Setup.exe
-            desktop/dist/ZawraaLab-Setup-Lite.exe
-            desktop/dist/ZawraaLab-Offline-Portable.zip
+          name: modern
+          path: desktop/out/*
+          compression-level: 0
+
+  legacy:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Electron 22 آخر إصدار يدعم Windows 7. قاعدة البيانات: better-sqlite3 (ملف جاهز من الإصدار الرسمي)
+      - name: Switch to Electron 22 (Windows 7)
+        run: |
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.devDependencies.electron='22.3.27';p.dependencies['better-sqlite3']='9.6.0';fs.writeFileSync('package.json',JSON.stringify(p,null,2))"
+          rm -f package-lock.json
+          npm install --no-audit --no-fund --ignore-scripts
+          node node_modules/electron/install.js
+          curl -fsSL --retry 5 -o bs.tgz https://github.com/WiseLibs/better-sqlite3/releases/download/v9.6.0/better-sqlite3-v9.6.0-electron-v110-win32-ia32.tar.gz
+          rm -rf node_modules/better-sqlite3/build
+          tar -xzf bs.tgz -C node_modules/better-sqlite3 && rm bs.tgz
+          echo "90206ec88300328c7d71e620e1314d3d47ccfd6f2ab83963d850154102f33200 *node_modules/better-sqlite3/build/Release/better_sqlite3.node" | sha256sum -c
+
+      - name: Build installer and portable version
+        run: |
+          mkdir -p out
+          npx electron-builder --win nsis --ia32 --publish never -c.win.artifactName='ZawraaLab-Setup-Win7.${ext}'
+          mv dist/ZawraaLab-Setup-Win7.exe out/
+          rm -rf dist
+          npx electron-builder --win zip --ia32 --publish never -c.win.artifactName='ZawraaLab-Portable-Win7.${ext}' -c.extraMetadata.zlabOffline=true
+          mv dist/ZawraaLab-Portable-Win7.zip out/
+          ls -la out
+
+      - name: Install and test
+        run: |
+          mkdir -p ../t && (cd ../t && npm init -y >/dev/null && npm install --no-audit --no-fund playwright-core@1.56.1)
+          ./out/ZawraaLab-Setup-Win7.exe //S
+          EXE=$(ls -d "/c/Program Files"*/ZawraaLab/ZawraaLab.exe | head -1); echo "$EXE"
+          NODE_PATH=$(cygpath -w ../t/node_modules) node test/smoke.js "$(cygpath -w "$EXE")" shots 'C:\ProgramData\ZawraaLab\data'
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-legacy
+          path: desktop/shots/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legacy
+          path: desktop/out/*
+          compression-level: 0
+
+  release:
+    needs: [modern, legacy]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: modern
+          path: desktop/out
+      - uses: actions/download-artifact@v4
+        with:
+          name: legacy
+          path: desktop/out
+
+      - name: Build the universal installer
+        run: |
+          MK="/c/Program Files (x86)/NSIS/makensis.exe"
+          [ -f "$MK" ] || choco install nsis -y --no-progress
+          mkdir -p ../t && (cd ../t && npm init -y >/dev/null && npm install --no-audit --no-fund playwright-core@1.56.1 png-to-ico@2.1.8)
+          (cd ../t && node -e "require('png-to-ico')('../desktop/build/icon.png').then(b=>require('fs').writeFileSync('icon.ico',b))")
+          VER=$(node -p "require('./package.json').version")
+          O=$(cygpath -w "$PWD/out")
+          MSYS2_ARG_CONV_EXCL='*' "$MK" /V2 /INPUTCHARSET UTF8 "/DOUT=$O\\ZawraaLab-Setup.exe" "/DICON=$(cygpath -w "$PWD/../t/icon.ico")" "/DVER=$VER" "/DMODERN=$O\\ZawraaLab-Setup-Win10.exe" "/DLEGACY=$O\\ZawraaLab-Setup-Win7.exe" build\\universal.nsi
+          ls -la out
+
+      # صورة نافذة التثبيت كما يراها المستخدم
+      - name: Capture the installer window
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $p = Start-Process out\ZawraaLab-Setup-Win10.exe -PassThru
+          Start-Sleep 8
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+          $i.Save("$PWD\shots\0-installer.png")
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          Get-Process | Where-Object { $_.Name -like 'ZawraaLab-Setup*' } | Stop-Process -Force
+
+      # تثبيت حقيقي بالملف الواحد فوق بيانات نسخة سابقة، ثم تجربة العمل كاملاً
+      - name: Install and test
+        run: |
+          ./out/ZawraaLab-Setup.exe //S
+          ls -la "/c/Program Files/ZawraaLab/ZawraaLab.exe"
+          icacls 'C:\ProgramData\ZawraaLab\data'
+          export NODE_PATH=$(cygpath -w ../t/node_modules)
+          node test/smoke.js 'C:\Program Files\ZawraaLab\ZawraaLab.exe' shots 'C:\ProgramData\ZawraaLab\data'
+
+      - name: Test the portable version
+        run: |
+          mkdir -p ../portable && unzip -q out/ZawraaLab-Portable.zip -d ../portable
+          export NODE_PATH=$(cygpath -w ../t/node_modules)
+          node test/smoke.js "$(cygpath -w "$PWD/../portable/ZawraaLab.exe")" shots/portable "$(cygpath -w "$PWD/../portable/data")"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-modern
+          path: desktop/shots/**
 
       - name: Publish download (Releases)
         uses: softprops/action-gh-release@v2
@@ -74,67 +196,22 @@ jobs:
           prerelease: ${{ github.ref != 'refs/heads/main' }}
           make_latest: false
           body: |
-            ملف تثبيت **برنامج مختبر مركز صحي الزوراء** لحاسوب المختبر (Windows 10 / 11).
+            **برنامج مختبر مركز صحي الزوراء – الإصدار 2**
 
-            **التثبيت:** نزّل `ZawraaLab-Setup.exe` ← افتحه ← إذا ظهرت رسالة «Windows protected your PC» اضغط **More info** ثم **Run anyway** ← تثبيت.
-            ستظهر أيقونة **مختبر الزوراء** على سطح المكتب. عند أول تشغيل اختر **Allow** في رسالة جدار الحماية لكي تتصل الهواتف.
+            نزّل **`ZawraaLab-Setup.exe`** فقط: ملف واحد لأي حاسوب (Windows 7 / 8 / 10 / 11). افتحه ← إذا ظهرت رسالة «Windows protected your PC» اضغط **More info** ثم **Run anyway** ← تثبيت.
+            يعمل البرنامج على الحاسوب مباشرة دون شبكة ودون إنترنت ودون عنوان IP. التثبيت فوق نسخة سابقة يحافظ على كل البيانات.
 
-            **ZawraaLab-Setup-Lite.exe**: نفس البرنامج دون مكوّن «الاتصال من أي شبكة» – استخدمه إذا حذف برنامج الحماية الملف الكامل.
-
-            **ZawraaLab-Offline-Portable.zip**: نسخة محمولة دون اتصال تعمل من الفلاش على الحاسوب فقط (دون تثبيت ودون هواتف). فك الضغط على الفلاش وشغّل ZawraaLab.exe – البيانات تُحفظ في المجلد data بجانبه.
+            | الملف | متى تستخدمه |
+            |---|---|
+            | `ZawraaLab-Setup.exe` | **لكل الحاسبات** |
+            | `ZawraaLab-Portable.zip` | للتشغيل من الفلاش دون تثبيت (Windows 10 / 11) |
+            | `ZawraaLab-Portable-Win7.zip` | للتشغيل من الفلاش دون تثبيت (Windows 7) |
+            | `ZawraaLab-Setup-Win10.exe` و `ZawraaLab-Setup-Win7.exe` | احتياط إذا لم يعمل الملف الأول |
+            | `ZawraaLab-Setup-Online.exe` | فقط لمن يربط الهواتف من خارج شبكة المركز |
           files: |
-            desktop/dist/ZawraaLab-Setup.exe
-            desktop/dist/ZawraaLab-Setup-Lite.exe
-            desktop/dist/ZawraaLab-Offline-Portable.zip
-
-  # ===================================================================
-  #  نسخ Windows 7 (Electron 22 – آخر إصدار يدعم Windows 7، معمارية 32-بت
-  #  تعمل على Windows 7 بنوعيه 32 و64-بت). قاعدة البيانات عبر sql.js.
-  # ===================================================================
-  win7:
-    needs: build
-    runs-on: windows-latest
-    timeout-minutes: 40
-    defaults:
-      run:
-        working-directory: desktop
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Switch to Electron 22 (Windows 7) without the ngrok component
-        run: |
-          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));delete p.dependencies['@ngrok/ngrok'];p.devDependencies.electron='22.3.27';fs.writeFileSync('package.json',JSON.stringify(p,null,2))"
-          rm -f package-lock.json
-          npm install --no-audit --no-fund
-
-      - name: Build Windows 7 installer and offline portable version
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: |
-          npx electron-builder --win nsis --ia32 --publish never -c.win.artifactName='ZawraaLab-Setup-Win7.${ext}'
-          mkdir -p out && mv dist/ZawraaLab-Setup-Win7.exe out/
-          rm -rf dist
-          npx electron-builder --win zip --ia32 --publish never -c.win.artifactName='ZawraaLab-Offline-Portable-Win7.${ext}' -c.extraMetadata.zlabOffline=true
-          mv dist/ZawraaLab-Offline-Portable-Win7.zip out/
-          ls -la out
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: zawraa-lab-windows7
-          path: desktop/out/*
-
-      - name: Add Windows 7 files to the release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: windows-${{ github.run_number }}
-          target_commitish: ${{ github.sha }}
-          prerelease: ${{ github.ref != 'refs/heads/main' }}
-          make_latest: false
-          files: |
+            desktop/out/ZawraaLab-Setup.exe
+            desktop/out/ZawraaLab-Portable.zip
+            desktop/out/ZawraaLab-Portable-Win7.zip
+            desktop/out/ZawraaLab-Setup-Win10.exe
             desktop/out/ZawraaLab-Setup-Win7.exe
-            desktop/out/ZawraaLab-Offline-Portable-Win7.zip
+            desktop/out/ZawraaLab-Setup-Online.exe

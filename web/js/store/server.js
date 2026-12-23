@@ -463,11 +463,14 @@ export async function createServerStore(baseUrl) {
       else { await enqueue({ type: 'put', coll, id, data: rec }, { store: coll, fn: s => s.put(rec) }); emit(coll); }
       return id;
     },
-    async update(coll, id, patch) {
+    async update(coll, id, patch, { merge = [] } = {}) {
       const cur = await req(os(coll).get(id));
       if (!cur) throw new Error('السجل غير موجود (ربما حُذف)');
-      await enqueue({ type: 'patch', coll, id, data: patch }, { store: coll, fn: s => s.put({ ...cur, ...patch, id }) });
+      const next = { ...cur, ...patch, id };
+      for (const k of merge) next[k] = { ...(cur[k] || {}), ...(patch[k] || {}) };
+      await enqueue({ type: 'patch', coll, id, data: patch, merge }, { store: coll, fn: s => s.put(next) });
       emit(coll);
+      return next;
     },
     async remove(coll, id) {
       await enqueue({ type: 'delete', coll, id }, { store: coll, fn: s => s.delete(id) });

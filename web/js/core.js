@@ -4,6 +4,7 @@
 
 import { FIREBASE_CONFIG, DEFAULT_SETTINGS } from './config.js';
 import { applyCatalogOverrides } from './catalog.js';
+import { normalizeName } from './text.js';
 import { todayISO } from './ui.js';
 
 export let store = null;
@@ -19,6 +20,12 @@ export const isNativeApp = () => !!(window.Capacitor && typeof window.Capacitor.
  * يعيد null إذا كان تطبيق الهاتف يحتاج إدخال عنوان حاسوب المختبر.
  */
 export async function initStore() {
+  // برنامج الحاسوب: اتصال مباشر بقاعدة البيانات داخل البرنامج نفسه
+  if (window.zlabDesktop) {
+    const m = await import('./store/desktop.js');
+    store = await m.createDesktopStore();
+    return store;
+  }
   if (FIREBASE_CONFIG && FIREBASE_CONFIG.apiKey) {
     const m = await import('./store/firebase.js');
     store = await m.createFirebaseStore(FIREBASE_CONFIG);
@@ -27,7 +34,10 @@ export async function initStore() {
   const srv = await import('./store/server.js');
   let base = '';
   try { base = localStorage.getItem(srv.SERVER_KEY) || ''; } catch (e) { /* */ }
-  if (!base && !isNativeApp() && location.protocol.startsWith('http') && await srv.probeServer(location.origin, 2500)) base = location.origin;
+  if (!base && !isNativeApp() && location.protocol.startsWith('http')) {
+    // قد يتأخر الحاسوب في الرد عند التشغيل: نعيد المحاولة قبل الانتقال إلى الوضع المحلي
+    for (const wait of [2500, 6000, 12000]) if (await srv.probeServer(location.origin, wait)) { base = location.origin; break; }
+  }
   if (base) {
     store = await srv.createServerStore(base);
     return store;
@@ -73,16 +83,18 @@ export async function loadSettings() {
   let s = null;
   try { s = await store.getDoc('settings/main'); } catch (e) { console.warn(e); }
   settingsCache = { ...DEFAULT_SETTINGS, ...(s || {}) };
-  applyCatalogOverrides(settingsCache.catalog || {});
+  applyCatalogOverrides(settingsCache.catalog || {}, settingsCache.customTests);
   return settingsCache;
 }
 
 export async function saveSettings(patch) {
   requirePerm('settings');
-  const next = { ...settingsCache, ...patch };
+  // نبدأ من المحفوظ فعلاً لا من الذاكرة، حتى لا تُمحى إعدادات حفظها غيرك
+  const saved = await store.getDoc('settings/main').catch(() => null);
+  const next = { ...settingsCache, ...(saved || {}), ...patch };
   await store.setDoc('settings/main', next);
   settingsCache = next;
-  applyCatalogOverrides(next.catalog || {});
+  applyCatalogOverrides(next.catalog || {}, next.customTests);
   audit('settings', 'settings', 'main', 'تعديل إعدادات النظام');
   return next;
 }
@@ -97,9 +109,13 @@ export const ACTION_LABELS = {
   login: 'تسجيل دخول', logout: 'تسجيل خروج', settings: 'إعدادات', user: 'إدارة مستخدم', print: 'طباعة', export: 'تصدير', import: 'استيراد'
 };
 
+/** أنشطة يكتبها البرنامج تلقائياً مع الحفظ نفسه */
+const LOGGED_BY_PROGRAM = new Set(['create', 'update', 'delete', 'results', 'verify', 'unverify', 'login', 'logout', 'user', 'settings', 'import']);
+
 export function audit(action, coll, recId, summary = '') {
   const u = currentUser();
   if (!u || !store) return;
+  if (store.mode === 'desktop' && LOGGED_BY_PROGRAM.has(action)) return;
   const entry = { date: todayISO(), at: Date.now(), uid: u.uid, userName: u.fullName, action, coll, recId: recId || '', summary: String(summary).slice(0, 300) };
   store.add('audit', entry).catch(e => console.warn('audit', e));
 }
@@ -120,11 +136,46 @@ export async function createRecord(coll, data, summary = '') {
   return id;
 }
 
-export async function updateRecord(coll, id, patch, { action = 'update', summary = '', current } = {}) {
+export async function updateRecord(coll, id, patch, { action = 'update', summary = '', current, merge, expect } = {}) {
   requirePerm('write');
   if (current && current.verified && !can('editVerified')) throw new Error('هذا السجل مُصادق عليه ولا يمكن تعديله إلا من مسؤول المختبر');
-  await store.update(coll, id, { ...patch, ...stamp() });
+  let data = { ...patch, ...stamp() };
+  if (merge && !['desktop', 'server'].includes(store.mode)) {
+    const cur = await store.get(coll, id) || {};
+    for (const k of merge) data[k] = Object.fromEntries(Object.entries({ ...(cur[k] || {}), ...(patch[k] || {}) }).filter(([t]) => !(patch.tests || cur.tests) || (patch.tests || cur.tests).includes(t)));
+  }
+  await store.update(coll, id, data, { merge, expect });
   audit(action, coll, id, summary);
+  return store.get(coll, id);
+}
+
+/** البحث عن مراجع في كل السجلات والتواريخ */
+export async function searchPatients(q, limit = 60) {
+  if (store.search) return store.search(q, limit);
+  const words = normalizeName(q).split(' ').filter(Boolean);
+  if (!words.length) return [];
+  const out = [];
+  for (const coll of ['visits', 'malaria', 'prenatal', 'newborn']) for (const r of await store.query(coll, {})) {
+    const s = normalizeName([r.patientName || r.name || r.childName, r.familyNo, r.phone, r.mobile1, r.fileNo, r.slideNo, r.motherName, r.cardSN].filter(Boolean).join(' '));
+    if (words.every(w => s.includes(w))) out.push({ coll, ...r });
+  }
+  return out.sort((a, b) => String(b.date).localeCompare(String(a.date)) || (b.createdAt || 0) - (a.createdAt || 0)).slice(0, limit);
+}
+
+/** زيارات سابقة للمراجع نفسه (الاسم والجنس، ورقم الأسرة أو الهاتف أو العمر المتقارب) */
+export async function previousVisits(v, limit = 30, { all = false } = {}) {
+  const name = normalizeName(v.patientName);
+  if (!name) return [];
+  const born = x => { const a = parseFloat(x.age); return isNaN(a) ? null : Number(String(x.date).slice(0, 4)) - (x.ageUnit === 'm' ? a / 12 : x.ageUnit === 'd' ? a / 365 : a); };
+  const samePerson = x => {
+    if (x.phone && v.phone && x.phone === v.phone) return true;
+    if (x.familyNo && v.familyNo) return x.familyNo === v.familyNo;
+    const a = born(x), b = born(v);
+    return a == null || b == null || Math.abs(a - b) <= 2;
+  };
+  const rows = await searchPatients(v.patientName, 200);
+  return rows.filter(x => x.coll === 'visits' && x.id !== v.id && normalizeName(x.patientName) === name && (!x.sex || !v.sex || x.sex === v.sex) && samePerson(x)
+    && (all || String(x.date) < String(v.date) || (x.date === v.date && (x.createdAt || 0) < (v.createdAt || Infinity)))).slice(0, limit);
 }
 
 export async function deleteRecord(coll, id, summary = '') {

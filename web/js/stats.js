@@ -2,7 +2,7 @@
 //  الإحصاءات: حالة المراجع، عدّ الفحوصات، الاستمارة الشهرية الرسمية
 // =====================================================================
 
-import { getTest, hasResult, flagFor, specialStatCode, STAT_INDEX, PRENATAL_TESTS, testLabel } from './catalog.js';
+import { getTest, hasResult, isComplete, flagFor, specialStatCode, STAT_INDEX, PRENATAL_TESTS, testLabel } from './catalog.js';
 import { addDays, parseISO } from './ui.js';
 
 export const STATUS = {
@@ -12,20 +12,22 @@ export const STATUS = {
   verified: { label: 'مُصادق',          cls: 'st-verified' }
 };
 
+/** فحوصات يشملها CBC أصلاً */
+export const IN_CBC = ['hb', 'pcv', 'wbc', 'plt'];
+
 export function visitStatus(v) {
   const tests = v.tests || [];
   const res = v.results || {};
-  const n = tests.filter(k => hasResult(res[k])).length;
-  if (v.verified) return 'verified';
-  if (!tests.length || n === 0) return 'pending';
-  if (n < tests.length) return 'partial';
-  return 'done';
+  const any = tests.some(k => hasResult(res[k]));
+  if (!tests.length || !any) return 'pending';
+  if (!tests.every(k => isComplete(k, res[k]))) return 'partial';
+  return v.verified ? 'verified' : 'done';
 }
 
 export function visitAbnormalCount(v) {
   let n = 0;
   for (const k of v.tests || []) {
-    const f = flagFor(getTest(k), (v.results || {})[k], v.sex);
+    const f = flagFor(getTest(k), (v.results || {})[k], v);
     if (f) n++;
   }
   return n;
@@ -44,7 +46,7 @@ export function testCounts(visits) {
       e.total++;
       if (v.sex === 'M') e.M++; else if (v.sex === 'F') e.F++;
       const val = (v.results || {})[k];
-      if (hasResult(val)) { e.withResult++; if (flagFor(getTest(k), val, v.sex)) e.abnormal++; }
+      if (hasResult(val)) { e.withResult++; if (flagFor(getTest(k), val, v)) e.abnormal++; }
       m.set(k, e);
     }
   }
@@ -89,9 +91,12 @@ export function dailySeries(rows, from, to, valueFn = () => 1) {
 
 /**
  * حساب الاستمارة الإحصائية الشهرية
- * يعيد { counts: Map(code → {opd, ipd}), uncoded: [{name, opd, ipd}], totals }
+ * يُحتسب الفحص المُنجز فقط (له نتيجة). all = true: يُحتسب كل فحص مطلوب حتى دون إدخال نتيجته.
+ * يعيد { counts: Map(code → {opd, ipd}), uncoded: [{name, opd, ipd}], notDone: عدد المطلوب غير المنجز, overlap: فحوصات مكررة ضمن CBC }
  */
-export function computeStatForm({ visits = [], malaria = [], prenatal = [], newborn = [] }) {
+export function computeStatForm({ visits = [], malaria = [], prenatal = [], newborn = [] }, { all = false } = {}) {
+  let notDone = 0, overlap = 0;
+  const counted = done => { if (!done) notDone++; return done || all; };
   const counts = new Map();
   const uncoded = new Map();
   const add = (code, name, ipd) => {
@@ -107,20 +112,24 @@ export function computeStatForm({ visits = [], malaria = [], prenatal = [], newb
   };
   for (const v of visits) {
     const ipd = v.patientType === 'ipd';
-    for (const k of v.tests || []) {
+    const tests = v.tests || [];
+    if (tests.includes('cbc')) overlap += tests.filter(k => IN_CBC.includes(k)).length;
+    for (const k of tests) {
+      if (!counted(hasResult((v.results || {})[k]))) continue;
       const t = getTest(k);
       const name = k === 'other' ? `${(v.results || {}).otherName || v.otherTestName || 'فحص آخر'}` : testLabel(k);
       add(t ? t.stat : '', name, ipd);
     }
   }
-  for (const r of malaria) add(specialStatCode('malaria'), 'Malaria B.film', false);
+  for (const r of malaria) if (counted(!!r.result)) add(specialStatCode('malaria'), 'Malaria B.film', false);
   for (const r of newborn) add(specialStatCode('newborn'), 'غربلة حديثي الولادة', false);
   for (const r of prenatal) {
     for (const t of PRENATAL_TESTS) {
-      if ((r.tests || {})[t.key]) add(specialStatCode('prenatal_' + t.key), `${t.label} (فيروسات الحوامل)`, false);
+      const val = (r.tests || {})[t.key];
+      if (val && counted(val !== 'pending')) add(specialStatCode('prenatal_' + t.key), `${t.label} (فيروسات الحوامل)`, false);
     }
   }
-  return { counts, uncoded: [...uncoded.values()].sort((a, b) => (b.opd + b.ipd) - (a.opd + a.ipd)) };
+  return { counts, uncoded: [...uncoded.values()].sort((a, b) => (b.opd + b.ipd) - (a.opd + a.ipd)), notDone, overlap };
 }
 
 export function positivity(prenatal) {
@@ -129,9 +138,9 @@ export function positivity(prenatal) {
     for (const r of prenatal) {
       const v = (r.tests || {})[t.key];
       if (!v) continue;
+      if (v === 'pending') { pending++; continue; }
       done++;
       if (v === 'Positive') pos++;
-      if (v === 'pending') pending++;
     }
     return { ...t, done, pos, pending };
   });
