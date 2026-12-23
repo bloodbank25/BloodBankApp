@@ -194,6 +194,7 @@ jobs:
 
       - name: Test the portable version
         run: |
+          rm -rf /c/ProgramData/ZawraaLab "$(cygpath -u "$(powershell -NoProfile -Command "[Environment]::GetFolderPath('MyDocuments')")")/ZawraaLab-Data" # حتى لا يعرض دمج بيانات النسخة المثبّتة
           powershell -NoProfile -Command "Expand-Archive out/ZawraaLab-Portable.zip ../portable"
           export NODE_PATH=$(cygpath -w ../t/node_modules)
           node test/smoke.js "$(cygpath -w "$PWD/../portable/ZawraaLab.exe")" shots/portable "$(cygpath -w "$PWD/../portable/data")"

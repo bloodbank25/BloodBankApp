@@ -69,8 +69,7 @@
       "installerLanguages": [
         "ar_SA"
       ],
-      "language": "1025",
-      "multiLanguageInstaller": false
+      "language": "1025"
     },
     "npmRebuild": false,
     "electronLanguages": [
